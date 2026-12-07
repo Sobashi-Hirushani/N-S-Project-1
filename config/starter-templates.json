@@ -1,0 +1,50 @@
+[
+  {
+    "id": "builtin-client-onboarding",
+    "title": "Client onboarding SOP",
+    "kind": "sop",
+    "content": "Goal and scope\nGive [Client name] a clear start and agree on how the team will work together.\n\nBefore you start\nReview the signed agreement. Confirm the client's main contact and the team member who owns onboarding.\n\nSteps\n1. Ask the client to confirm their goals and preferred contact method.\n2. Agree on what the client will share and how to transfer it securely.\n3. Schedule a kickoff and send the agenda.\n4. Record the agreed actions, owners, and due dates.\n\nIf something goes wrong\nIf access or information is missing, tell the client what is needed and agree on a new date.\n\nChecklist\nConfirm contacts, access, the kickoff date, and the next action.",
+    "description": "Give each new client a clear start.",
+    "inputs": "Choose the client and record the kickoff date, contacts, and owners."
+  },
+  {
+    "id": "builtin-monthly-seo",
+    "title": "Monthly SEO report",
+    "kind": "report",
+    "content": "Executive summary\nSummarize the main change after reviewing the imported figures.\n\nKey achievements\nExplain what improved and which measurement supports it.\n\nRoadblocks\nExplain what needs attention and call out any missing data.\n\nNext-month plan\nAgree on the next actions, owners, and dates.\n\nMeasured results\nImport this month's data and the comparison period. Check the table before adding figures to this report.",
+    "description": "Explain changes in organic search performance.",
+    "inputs": "Add clicks, impressions, and any other tracked metrics for each period. The report calculates absolute and percentage changes when comparison data is available."
+  },
+  {
+    "id": "builtin-employee-onboarding",
+    "title": "Employee onboarding",
+    "kind": "sop",
+    "description": "Plan an employee’s first week.",
+    "inputs": "Add the role, start date, and onboarding owner.",
+    "content": "Before day one\nConfirm accounts, equipment, and training access.\n\nFirst week\nIntroduce the team and set first-week goals.\n\nFollow-up\nRecord open questions and schedule a check-in."
+  },
+  {
+    "id": "builtin-quality-review",
+    "title": "Quality review checklist",
+    "kind": "qa-checklist",
+    "description": "Catch issues before handing off work.",
+    "inputs": "Add the reviewer and acceptance criteria.",
+    "content": "Review criteria\nCheck completeness, accuracy, and required approvals.\n\nFindings\nRecord each issue, its owner, and the due date.\n\nSign-off\nConfirm fixes before handoff."
+  },
+  {
+    "id": "builtin-client-performance",
+    "title": "Monthly client performance report",
+    "kind": "report",
+    "description": "Explain progress and agree on next steps.",
+    "inputs": "Add the reporting period and tracked metrics such as conversions or revenue. ScribeOps calculates absolute and percentage changes from comparison data.",
+    "content": "Summary\nSummarize performance for [Client name].\n\nMeasured results\nImport the current and comparison periods and review the table.\n\nNext steps\nAssign actions, owners, and due dates."
+  },
+  {
+    "id": "builtin-project-handover",
+    "title": "Project handover",
+    "kind": "sop",
+    "description": "Transfer ownership with clear next steps.",
+    "inputs": "Add the receiving owner, handover date, and open work.",
+    "content": "Scope\nSummarize the project and delivered work.\n\nAccess and ownership\nConfirm who owns each deliverable and how they access it.\n\nOpen items\nList outstanding decisions, owners, and dates.\n\nAcceptance\nAsk the receiving owner to confirm the handover."
+  }
+]

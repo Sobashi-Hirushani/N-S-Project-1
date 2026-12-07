@@ -1,0 +1,7 @@
+{
+  "product": { "path": "/", "title": "SOPs and client reports", "description": "Create repeatable procedures and client reports with your company guidance." },
+  "pricing": { "path": "/pricing", "title": "Pricing", "description": "Compare Starter, Professional, Business and custom ScribeOps plans." },
+  "policies": { "path": "/policies", "title": "Workspace policies", "description": "Read ScribeOps privacy, terms, and refund policies." },
+  "help": { "path": "/help", "title": "Help", "description": "Find practical ScribeOps guides or contact support." },
+  "contact": { "path": "/contact", "title": "Contact support", "description": "Get help with your workspace or request a custom plan." }
+}

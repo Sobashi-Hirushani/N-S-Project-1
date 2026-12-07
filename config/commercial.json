@@ -1,0 +1,11 @@
+{
+  "supportEmail": "support@scribeops.com",
+  "trial": { "days": 7, "seats": 1, "profiles": 1, "operations": 3, "reports": 2 },
+  "uploadMegabytes": 2,
+  "plannedUploadMegabytes": { "starter": 5, "professional": 25, "business": 100 },
+  "plans": [
+    { "id": "starter", "name": "Starter", "usd": 19, "seats": 1, "profiles": 1, "operations": 15, "reports": 10 },
+    { "id": "professional", "name": "Professional", "usd": 49, "seats": 5, "profiles": 5, "operations": 60, "reports": 40 },
+    { "id": "business", "name": "Business", "usd": 99, "seats": 15, "profiles": null, "operations": 500, "reports": 300 }
+  ]
+}
