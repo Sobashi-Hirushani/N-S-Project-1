@@ -18,11 +18,15 @@ import { readGeminiDailyLimit } from './drafting.mjs';
 import { createApp } from './app.mjs';
 import { mountPublicPages } from './public-pages.mjs';
 import { readBusinessMonthlyAiLimit } from './billing.mjs';
+import { createMockDb } from './mock-db.mjs';
 
-const { DATABASE_URL, SITE_URL, APP_ORIGIN = SITE_URL, NODE_ENV, PORT = process.env.NODE_ENV === 'production' ? '3000' : '3001' } = process.env;
-if (!DATABASE_URL || !APP_ORIGIN) throw new Error('Set DATABASE_URL and APP_ORIGIN.');
-const origin = new URL(APP_ORIGIN);
-if (origin.origin !== APP_ORIGIN || (NODE_ENV === 'production' && origin.protocol !== 'https:')) {
+const { DATABASE_URL, SITE_URL, APP_ORIGIN = SITE_URL, NODE_ENV, PORT = '3000' } = process.env;
+const port = Number(PORT);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Set a valid application PORT.');
+
+const allowDynamicOrigin = !APP_ORIGIN;
+const origin = new URL(APP_ORIGIN || `http://127.0.0.1:${port}`);
+if (APP_ORIGIN && (origin.origin !== APP_ORIGIN || (NODE_ENV === 'production' && origin.protocol !== 'https:'))) {
   throw new Error('APP_ORIGIN must be the exact browser origin. Production requires HTTPS.');
 }
 const { DATABASE_CA_FILE, DATABASE_SERVER_KEY_FILE } = process.env;
@@ -30,23 +34,41 @@ const basePath = process.env.BASE_PATH ?? '';
 if (basePath && !/^(?:\/[a-zA-Z0-9_-]+)+$/.test(basePath)) {
   throw new Error('BASE_PATH must be a slash-prefixed path, without a trailing slash.');
 }
-const database = new URL(DATABASE_URL);
-if (DATABASE_SERVER_KEY_FILE && (NODE_ENV === 'production' || !['127.0.0.1', 'localhost'].includes(database.hostname))) {
-  throw new Error('A pinned database authentication key is only supported for local testing. Use TLS for a remote database.');
+
+let db;
+if (DATABASE_URL) {
+  try {
+    const database = new URL(DATABASE_URL);
+    if (DATABASE_SERVER_KEY_FILE && (NODE_ENV === 'production' || !['127.0.0.1', 'localhost'].includes(database.hostname))) {
+      throw new Error('A pinned database authentication key is only supported for local testing. Use TLS for a remote database.');
+    }
+    const pool = createPool({
+      uri: DATABASE_URL,
+      connectionLimit: 5,
+      timezone: 'Z',
+      queueLimit: 25,
+      ...(DATABASE_CA_FILE && { ssl: { ca: await readFile(DATABASE_CA_FILE), verifyIdentity: true } }),
+      ...(DATABASE_SERVER_KEY_FILE && { serverPublicKey: await readFile(DATABASE_SERVER_KEY_FILE, 'utf8') }),
+    });
+    pool.on('connection', (connection) => {
+      connection.query("SET time_zone='+00:00'");
+    });
+    await pool.query('SELECT 1');
+    db = pool;
+  } catch (err) {
+    console.warn('[AI Studio] MySQL database not connected — using in-memory mock database:', err.message);
+    db = createMockDb();
+  }
+} else {
+  console.warn('[AI Studio] DATABASE_URL not set — using in-memory mock database');
+  db = createMockDb();
 }
-const db = createPool({
-  uri: DATABASE_URL,
-  connectionLimit: 5,
-  timezone: 'Z',
-  queueLimit: 25,
-  ...(DATABASE_CA_FILE && { ssl: { ca: await readFile(DATABASE_CA_FILE), verifyIdentity: true } }),
-  ...(DATABASE_SERVER_KEY_FILE && { serverPublicKey: await readFile(DATABASE_SERVER_KEY_FILE, 'utf8') }),
-});
-db.on('connection', (connection) => {
-  connection.query("SET time_zone='+00:00'");
-});
 
 async function migrate() {
+  if (db.isMock) {
+    console.log('Mock workspace database active; skipping SQL migrations');
+    return;
+  }
   const sql = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
   for (const statement of sql.split(';').map((item) => item.trim()).filter(Boolean)) {
     await db.query(statement);
@@ -72,13 +94,12 @@ if (process.argv.includes('--migrate')) {
   try { await migrate(); } finally { await db.end(); }
 } else {
   if (process.env.DB_MIGRATE_ON_START === '1') await migrate();
-  await db.query('SELECT 1');
   const { SMTP_URL, MAIL_FROM, GEMINI_API_KEY, GEMINI_MODEL } = process.env;
   if (Boolean(SMTP_URL) !== Boolean(MAIL_FROM)) throw new Error('Set both SMTP_URL and MAIL_FROM to enable email.');
   const mail = SMTP_URL ? nodemailer.createTransport({
     url: SMTP_URL, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 25000,
   }) : null;
-  const mailQueue = mail ? createMailQueue(db, readMailQueueKey(process.env.MAIL_QUEUE_ENCRYPTION_KEY), {
+  const mailQueue = mail && !db.isMock ? createMailQueue(db, readMailQueueKey(process.env.MAIL_QUEUE_ENCRYPTION_KEY), {
     send: message => mail.sendMail({ ...message, from: MAIL_FROM }),
   }) : null;
   const captureDir = NODE_ENV === 'development' ? process.env.DEV_EMAIL_CAPTURE_DIR : undefined;
@@ -109,7 +130,7 @@ if (process.argv.includes('--migrate')) {
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
   const googleSignIn = GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET } : undefined;
   const ai = GEMINI_API_KEY && GEMINI_MODEL ? { key: GEMINI_API_KEY, model: GEMINI_MODEL } : undefined;
-  const app = createApp({ db, origin: origin.origin, basePath, secureCookies: origin.protocol === 'https:',
+  const app = createApp({ db, origin: origin.origin, basePath, secureCookies: origin.protocol === 'https:', allowDynamicOrigin,
     trialEnabled: process.env.TRIAL_ENABLED !== 'false', ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus,
     businessMonthlyAiLimit: readBusinessMonthlyAiLimit(process.env.BUSINESS_MONTHLY_AI_LIMIT),
     geminiDailyLimit: readGeminiDailyLimit(process.env.GEMINI_GLOBAL_DAILY_LIMIT), uploadPolicy: readUploadPolicy(process.env) });
@@ -126,8 +147,6 @@ if (process.argv.includes('--migrate')) {
     if (req.path.startsWith('/api/') || !req.accepts('html')) return res.sendStatus(404);
     return res.status(404).type('html').send(shell);
   });
-  const port = Number(PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Set a valid application PORT.');
   const listener = basePath ? express() : app;
   if (basePath) {
     listener.disable('x-powered-by');
@@ -137,8 +156,8 @@ if (process.argv.includes('--migrate')) {
     });
     listener.use(basePath, app);
   }
-  const server = listener.listen(port, process.env.APP_BIND ?? (NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
-    () => console.log('Workspace API listening'));
+  const server = listener.listen(port, process.env.APP_BIND ?? '0.0.0.0',
+    () => console.log('Workspace API listening on 0.0.0.0:' + port));
   const stopMailQueue = mailQueue?.start();
   function shutdown() {
     const timeout = setTimeout(() => server.closeAllConnections(), 10_000);

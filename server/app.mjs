@@ -57,8 +57,9 @@ async function passwordMatches(password, stored) {
 const sessionToken = (req) => req.get('cookie')?.match(/(?:^|;\s*)scribeops_session=([a-f0-9]{64})(?:;|$)/)?.[1];
 const validRevision = (value) => Number.isInteger(value) && value >= 0 && value < 4294967295;
 
-export function createApp({ db, origin, basePath = '', secureCookies, paddleConfig, trialEnabled, paddleFetch, ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus, businessMonthlyAiLimit = readBusinessMonthlyAiLimit(), draftFetch, geminiDailyLimit, uploadPolicy = readUploadPolicy() }) {
+export function createApp({ db, origin, basePath = '', secureCookies, allowDynamicOrigin = false, paddleConfig, trialEnabled, paddleFetch, ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus, businessMonthlyAiLimit = readBusinessMonthlyAiLimit(), draftFetch, geminiDailyLimit, uploadPolicy = readUploadPolicy() }) {
   const app = express();
+  if (allowDynamicOrigin) app.set('trust proxy', 1);
   const billing = createBilling({ db, config: paddleConfig, trialEnabled, fetcher: paddleFetch, businessMonthlyAiLimit });
   app.disable('x-powered-by');
   app.use(helmet({
@@ -71,8 +72,18 @@ export function createApp({ db, origin, basePath = '', secureCookies, paddleConf
   app.use('/api/paddle/webhook', billing.webhook);
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    if (!['GET', 'HEAD'].includes(req.method) && req.get('origin') !== origin) {
-      return fail(res, 403, 'Open the workspace from its own website and try again.');
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      const reqOrigin = req.get('origin');
+      if (allowDynamicOrigin) {
+        const host = req.get('x-forwarded-host')?.split(',')[0].trim() || req.get('host');
+        const proto = req.get('x-forwarded-proto')?.split(',')[0].trim() || req.protocol;
+        const expected = host ? `${proto}://${host}` : origin;
+        if (reqOrigin && reqOrigin !== expected && reqOrigin !== origin) {
+          return fail(res, 403, 'Open the workspace from its own website and try again.');
+        }
+      } else if (reqOrigin !== origin) {
+        return fail(res, 403, 'Open the workspace from its own website and try again.');
+      }
     }
     next();
   });
@@ -121,7 +132,15 @@ export function createApp({ db, origin, basePath = '', secureCookies, paddleConf
     legacyHeaders: false,
     handler: (_req, res) => fail(res, 429, 'Too many account requests. Try again in 15 minutes.'),
   }));
-  const cookie = { httpOnly: true, sameSite: 'lax', secure: secureCookies, path: basePath + '/api' };
+  const cookieOptions = (req) => {
+    const https = Boolean(secureCookies) || req?.get?.('x-forwarded-proto')?.split(',')[0].trim() === 'https';
+    return {
+      httpOnly: true,
+      sameSite: https ? 'none' : 'lax',
+      secure: https,
+      path: basePath + '/api',
+    };
+  };
 
   async function issueSession(req, res, accountId) {
     const existing = sessionToken(req);
@@ -129,7 +148,7 @@ export function createApp({ db, origin, basePath = '', secureCookies, paddleConf
     const token = randomBytes(32).toString('hex');
     await db.execute('INSERT INTO sessions VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY))',
       [digest(token), accountId]);
-    res.cookie(cookieName, token, { ...cookie, maxAge: sessionSeconds * 1000 });
+    res.cookie(cookieName, token, { ...cookieOptions(req), maxAge: sessionSeconds * 1000 });
   }
 
   async function authenticated(req, res, next) {
@@ -196,11 +215,11 @@ export function createApp({ db, origin, basePath = '', secureCookies, paddleConf
   app.post('/api/auth/logout', async (req, res) => {
     const token = sessionToken(req);
     if (token) await db.execute('DELETE FROM sessions WHERE token_hash = ?', [digest(token)]);
-    res.clearCookie(cookieName, cookie).sendStatus(204);
+    res.clearCookie(cookieName, cookieOptions(req)).sendStatus(204);
   });
 
   mountAccount({ app, db, authenticated, credentials, digest, encodePassword, passwordMatches, sendReset,
-    clearSession: (res) => res.clearCookie(cookieName, cookie) });
+    clearSession: (res) => res.clearCookie(cookieName, cookieOptions(res.req)) });
 
   mountEmailVerification({ app, db, authenticated, digest, sendVerification });
   mountPrivacy({ app, db, authenticated });

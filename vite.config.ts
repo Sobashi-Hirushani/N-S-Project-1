@@ -7,7 +7,7 @@ const apiTarget = process.env.WORKSPACE_API_URL ?? 'http://127.0.0.1:3001';
 
 export default defineConfig({
   base: './',
-  server: { proxy: { '/api': apiTarget } },
+  server: { host: '0.0.0.0', port: 3000, allowedHosts: true, proxy: { '/api': apiTarget } },
   preview: { proxy: { '/api': apiTarget } },
   plugins: [
     tailwind(),
