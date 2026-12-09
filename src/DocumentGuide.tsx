@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Zap, Check, FileText, ArrowRight, ArrowLeft, Clock, BookOpen, Layers, Eye, Code, Copy } from 'lucide-react';
+import { Sparkles, Zap, Check, FileText, ArrowLeft, Clock, BookOpen, Layers, Eye, Code, Copy, Edit3, Save } from 'lucide-react';
 import { api } from './api';
 import { documentGuides, maxGuideFieldLength } from './guides';
 import { KIND_PRESETS, synthesizeDocument } from './sop-generator';
@@ -26,66 +26,88 @@ const fieldHints: Record<string, string> = {
   approval: 'Who gives the final sign-off before this is marked Approved?',
 };
 
-function SopRichPreview({
+function SopCleanWorkspace({
   result,
+  onUpdateMarkdown,
+  onApply,
   onCopy,
   copied,
 }: {
   result: GeneratedSopResult;
+  onUpdateMarkdown: (markdown: string) => void;
+  onApply: () => void;
   onCopy: () => void;
   copied: boolean;
 }) {
-  const [viewMode, setViewMode] = useState<'preview' | 'raw'>('preview');
-  const { fields, markdown } = result;
+  const [viewMode, setViewMode] = useState<'preview' | 'markdown' | 'edit'>('preview');
+  const [localMarkdown, setLocalMarkdown] = useState(result.markdown);
+  const { fields } = result;
+
+  function handleSaveEdit() {
+    onUpdateMarkdown(localMarkdown);
+    setViewMode('preview');
+  }
 
   return (
-    <div className="sop-preview-wrapper border border-[var(--line)] rounded-lg overflow-hidden bg-[var(--surface)]">
-      <div className="sop-preview-toolbar flex items-center justify-between px-3 py-2 border-b border-[var(--line)] bg-[var(--soft)]">
+    <div className="sop-preview-wrapper border border-[var(--line)] rounded-lg overflow-hidden bg-[var(--surface)] shadow-xs">
+      {/* Clean Modern Toolbar */}
+      <div className="sop-preview-toolbar flex flex-wrap items-center justify-between px-3 py-2 border-b border-[var(--line)] bg-[var(--soft)] gap-2">
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'preview' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'preview' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
             onClick={() => setViewMode('preview')}
           >
             <Eye className="w-3.5 h-3.5 inline mr-1 text-[var(--accent-ink)]" />
-            <span>Document Preview</span>
+            <span>Preview</span>
           </button>
           <button
             type="button"
-            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'raw' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
-            onClick={() => setViewMode('raw')}
+            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'markdown' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+            onClick={() => setViewMode('markdown')}
           >
             <Code className="w-3.5 h-3.5 inline mr-1" />
-            <span>Raw Markdown</span>
+            <span>Markdown</span>
+          </button>
+          <button
+            type="button"
+            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'edit' ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
+            onClick={() => { setLocalMarkdown(result.markdown); setViewMode('edit'); }}
+          >
+            <Edit3 className="w-3.5 h-3.5 inline mr-1" />
+            <span>✏️ Edit Document</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onCopy}
-          className="text-xs text-[var(--accent-ink)] hover:underline flex items-center gap-1 font-semibold"
-          title="Copy markdown text to clipboard"
-        >
-          {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-          <span>{copied ? 'Copied!' : 'Copy text'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onCopy}
+            className="text-xs text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1 font-medium px-2 py-1"
+            title="Copy markdown text to clipboard"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
       </div>
 
-      {viewMode === 'preview' ? (
-        <div key="preview" className="sop-rendered-document p-3.5 max-h-80 overflow-y-auto text-xs space-y-3.5 bg-[var(--surface)] select-text m3-tab-transition">
+      {/* Mode 1: Rendered Document Preview */}
+      {viewMode === 'preview' && (
+        <div key="preview" className="sop-rendered-document p-4 max-h-[22rem] overflow-y-auto text-xs space-y-4 bg-[var(--surface)] select-text m3-tab-transition">
           {/* Document Header */}
-          <div className="border-b border-[var(--line)] pb-2.5">
+          <div className="border-b border-[var(--line)] pb-3">
             <h3 className="text-sm font-extrabold text-[var(--ink)]">{fields.subject}</h3>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-[var(--muted)]">
               <span><strong>Department:</strong> {fields.department}</span>
               <span>·</span>
               <span><strong>Audience:</strong> {fields.experience}</span>
               <span>·</span>
-              <span><strong>Status:</strong> Ready for review</span>
+              <span><strong>Status:</strong> Draft Ready</span>
             </div>
           </div>
 
-          {/* Section 1: Purpose & Objectives */}
+          {/* Section 1 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">1</span>
@@ -94,7 +116,7 @@ function SopRichPreview({
             <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.purpose}</p>
           </div>
 
-          {/* Section 2: Scope & Applicability */}
+          {/* Section 2 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">2</span>
@@ -103,7 +125,7 @@ function SopRichPreview({
             <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.scope}</p>
           </div>
 
-          {/* Section 3: Roles & Responsibilities */}
+          {/* Section 3 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">3</span>
@@ -114,7 +136,7 @@ function SopRichPreview({
             </div>
           </div>
 
-          {/* Section 4: Prerequisites & Required Tools */}
+          {/* Section 4 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">4</span>
@@ -130,7 +152,7 @@ function SopRichPreview({
             </div>
           </div>
 
-          {/* Section 5: Step-by-Step Procedure */}
+          {/* Section 5 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">5</span>
@@ -146,7 +168,7 @@ function SopRichPreview({
             </div>
           </div>
 
-          {/* Section 6: Exceptions & Escalation */}
+          {/* Section 6 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 text-[10px] inline-flex items-center justify-center font-bold">6</span>
@@ -155,7 +177,7 @@ function SopRichPreview({
             <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.exceptions}</p>
           </div>
 
-          {/* Section 7: Quality Verification Checklist */}
+          {/* Section 7 */}
           <div className="space-y-1">
             <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 text-[10px] inline-flex items-center justify-center font-bold">7</span>
@@ -164,22 +186,63 @@ function SopRichPreview({
             <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.quality}</p>
           </div>
 
-          {/* Section 8: Governance & Sign-Off */}
-          <div className="space-y-1 pt-1.5 border-t border-[var(--line)] text-[11px] text-[var(--muted)]">
+          {/* Section 8 */}
+          <div className="space-y-1 pt-2 border-t border-[var(--line)] text-[11px] text-[var(--muted)]">
             <p><strong>Governance Mandate:</strong> {fields.governance}</p>
             <p><strong>Reviewer & Final Sign-Off:</strong> {fields.approval}</p>
           </div>
         </div>
-      ) : (
+      )}
+
+      {/* Mode 2: Raw Markdown Read-Only */}
+      {viewMode === 'markdown' && (
         <textarea
-          key="raw"
+          key="markdown"
           readOnly
-          value={markdown}
-          className="w-full text-xs font-mono bg-[var(--surface)] border-0 resize-y p-3 focus:outline-none max-h-80 select-text m3-tab-transition"
-          rows={11}
+          value={result.markdown}
+          className="w-full text-xs font-mono bg-[var(--surface)] text-[var(--ink)] border-0 resize-y p-3.5 focus:outline-none max-h-[22rem] select-text m3-tab-transition"
+          rows={12}
           aria-label="Raw SOP markdown content"
         />
       )}
+
+      {/* Mode 3: Inline Editable Markdown */}
+      {viewMode === 'edit' && (
+        <div key="edit" className="p-3 bg-[var(--surface)] grid gap-2 m3-tab-transition">
+          <p className="text-xs text-[var(--muted)] font-medium">Edit document markdown below. Click save when finished:</p>
+          <textarea
+            value={localMarkdown}
+            onChange={(e) => setLocalMarkdown(e.target.value)}
+            className="w-full text-xs font-mono bg-[var(--bg)] text-[var(--ink)] border border-[var(--control-border)] rounded-md p-3 focus:outline-none focus:ring-2 focus:ring-[var(--focus)] max-h-[22rem]"
+            rows={12}
+            aria-label="Editable SOP markdown"
+          />
+          <div className="flex justify-end gap-2 pt-1">
+            <Button tone="neutral" onClick={() => { setLocalMarkdown(result.markdown); setViewMode('preview'); }}>
+              Cancel
+            </Button>
+            <Button tone="primary" onClick={handleSaveEdit}>
+              <Save className="w-3.5 h-3.5 mr-1" />
+              <span>Save & Update Preview</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Apply Action Bar */}
+      <div className="p-3 border-t border-[var(--line)] bg-[var(--soft)] flex items-center justify-between gap-3">
+        <span className="text-xs text-[var(--muted)] font-medium hidden sm:inline">
+          Ready to publish into your workspace editor?
+        </span>
+        <Button
+          tone="primary"
+          onClick={onApply}
+          className="w-full sm:w-auto min-h-[40px] px-5 justify-center text-xs font-bold shadow-xs"
+        >
+          <FileText className="w-4 h-4 mr-1" />
+          <span>⚡ Apply to Document Editor</span>
+        </Button>
+      </div>
     </div>
   );
 }
@@ -297,21 +360,21 @@ export default function DocumentGuide({ workspaceId, documentId, kind, currentTe
   async function handleInsertIntoEditor() {
     if (!generatedResult) return;
     onDraft(generatedResult.markdown);
-    setAppliedNotice('✓ Inserted complete SOP into editor!');
+    setAppliedNotice('✓ Applied complete SOP to document editor!');
     await persist(progress ? progress.step : 0, { ...fields, ...generatedResult.fields });
   }
 
-  async function handlePopulateGuide() {
-    if (!generatedResult || !progress) return;
-    const updated = { ...fields, ...generatedResult.fields };
-    setSaving(true);
-    try {
-      await persist(progress.step, updated);
-      setActiveTab('guided');
-      setMessage('All guide steps populated with synthesized content.');
-    } finally {
-      setSaving(false);
-    }
+  function handleUpdateMarkdown(newMarkdown: string) {
+    if (!generatedResult) return;
+    setGeneratedResult({
+      ...generatedResult,
+      markdown: newMarkdown,
+      stats: {
+        ...generatedResult.stats,
+        words: newMarkdown.split(/\s+/).filter(Boolean).length,
+      },
+    });
+    setAppliedNotice('✓ Document edits saved.');
   }
 
   function handleCopyMarkdown() {
@@ -480,15 +543,15 @@ export default function DocumentGuide({ workspaceId, documentId, kind, currentTe
           </div>
         </div>
 
-        {/* Generated Output Preview & 1-Click Insertion */}
+        {/* Generated Clean Document Workspace & Edit View */}
         {generatedResult && (
-          <div className="generated-result-card animate-fade-in">
+          <div className="generated-result-card animate-fade-in m3-tab-transition">
             <div className="result-header">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-2">
                   <span className="tag tag--success flex items-center gap-1 text-xs">
                     <Check className="w-3.5 h-3.5" />
-                    Ready to apply
+                    Generated successfully
                   </span>
                   <span className="text-xs text-[var(--muted)] flex items-center gap-1.5">
                     <Clock className="w-3 h-3" />
@@ -501,39 +564,14 @@ export default function DocumentGuide({ workspaceId, documentId, kind, currentTe
               </div>
             </div>
 
-            {/* Rich Document Preview Component */}
-            <SopRichPreview
+            {/* Clean Document Workspace with Preview & Edit Toggle */}
+            <SopCleanWorkspace
               result={generatedResult}
+              onUpdateMarkdown={handleUpdateMarkdown}
+              onApply={handleInsertIntoEditor}
               onCopy={handleCopyMarkdown}
               copied={copied}
             />
-
-            <div className="flex flex-wrap gap-2 mt-2">
-              <Button
-                tone="primary"
-                onClick={handleInsertIntoEditor}
-                disabled={disabled || saving}
-                className="flex-1 min-h-[42px] justify-center"
-              >
-                <FileText className="w-4 h-4 mr-1" />
-                <span>⚡ Insert into Document Editor</span>
-              </Button>
-
-              <Button
-                tone="neutral"
-                onClick={handlePopulateGuide}
-                disabled={disabled || saving}
-                className="min-h-[42px] justify-center"
-                title="Open each section in the step-by-step editor. You can switch back anytime."
-              >
-                <ArrowRight className="w-4 h-4 mr-1" />
-                <span>Open in Step-by-Step Guide</span>
-              </Button>
-            </div>
-
-            <p className="text-[11px] text-[var(--muted)] text-center mt-1">
-              Tip: You can switch freely between Instant Generator and Step-by-Step mode at any time without losing your work.
-            </p>
 
             {appliedNotice && (
               <p role="status" className="status-banner status-banner--success mt-2 text-xs font-semibold">
