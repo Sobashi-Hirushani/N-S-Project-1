@@ -53,8 +53,9 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
           api<SearchItem[]>('/workspaces/' + workspaceId + '/templates'),
         ]) : null;
         if (!active) return;
+        const statusLabel = (status?: string) => status === 'approved' ? 'Approved' : status === 'needs-review' ? 'Needs review' : 'Draft';
         const docs = found ? found[0].documents.map(item => ({
-          id: item.id, title: item.title, detail: item.kind.replaceAll('-', ' ') + ' · ' + (item.status === 'approved' ? 'Approved' : 'Draft'),
+          id: item.id, title: item.title, detail: item.kind.replaceAll('-', ' ') + ' · ' + statusLabel(item.status),
         })) : documents.filter(item => match([item.title, item.type, item.context, item.status].join(' '))).map(item => ({
           id: item.id, title: item.title, detail: [item.type, item.context, item.status].join(' · '),
         }));
@@ -92,10 +93,11 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
       <input ref={input} aria-label="Search documents, templates, help" type="search" value={query} maxLength={160}
         placeholder={workspaceId ? "Search" : "Search documents, templates, help"} aria-controls={open ? resultsId : undefined}
         onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={event => { setQuery(event.target.value); setOpen(true); }} />
+      {!query && <kbd className="search-shortcut-hint" aria-hidden="true">/</kbd>}
       {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus(); }}><X size={18} /></button>}
     </div>
     {open && <div className="workspace-search-results" id={resultsId} aria-label="Search results">
-      {!needle ? <p>Search by document name, template, or a help topic.</p>
+      {!needle ? <p>Type a document name, template, or help topic (for example: SOP, report, or PDF).</p>
         : !ready ? <p role="status">Searching…</p> : <>
           {response?.failed && <p role="status">Workspace results could not load. Reopen search to try again.</p>}
           {Object.values(results).every(group => !group.length) && !response?.failed && <p role="status">Nothing found for “{query.trim()}”. Try fewer words or check the spelling.</p>}

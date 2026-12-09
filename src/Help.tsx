@@ -35,11 +35,15 @@ export default function Help() {
   return <>
     <div className="material-page-heading"><h1>{contactOnly ? 'Contact support' : 'ScribeOps help'}</h1></div>
     {!contactOnly && <section id="faq" className="material-section">
-      <div className="field">
-        <label htmlFor="help-search">Search help</label>
-        <input id="help-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search guides and questions" />
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="field">
+          <label htmlFor="help-search">Search help</label>
+          <input id="help-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Try: SOP, PDF, CSV, or billing" />
+        </div>
+        {query && <button type="button" className="button button--neutral" onClick={() => setQuery('')}>Clear search</button>}
       </div>
       <h2>Popular guides</h2>
+      {query.trim() && results.length > 0 && <p role="status" className="muted">Showing {results.reduce((total, group) => total + group.articles.length, 0)} matching guides</p>}
       {results.length === 0 && <p role="status">Nothing found for “{query.trim()}”. Try fewer words or check the spelling.</p>}
       <div className="material-grid help-grid">{results.map(group => <article key={group.title} className="material-card">
         <h3>{group.title}</h3>

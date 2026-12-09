@@ -1,0 +1,285 @@
+﻿________________
+
+
+Page 1: Product Page (Main Home Page)
+SEO Meta Title: brandname | AI SOP & Client Report Generator for Agencies & Teams
+SEO Meta Description: Turn messy data into client-ready reports and build standardized SOPs in seconds. brandname is the AI Operations & Reporting Workspace powered by your Business Memory.
+________________
+
+
+[Navigation Bar]
+* Logo: brandname
+* Links: Product | Pricing | Policies
+* CTA Buttons: Log In | Start Free Trial
+________________
+
+
+[Hero Section]
+Eyebrow Tag: YOUR AI BUSINESS DOCUMENTATION DEPARTMENT
+H1: Stop Writing SOPs and Client Reports From Scratch.
+Subheadline: Turn raw analytics into executive-ready client reports and build foolproof Standard Operating Procedures in seconds. Powered by Business Memory so your AI already knows your brand voice, departments, and standards.
+Primary CTA: Build Your First Document Free
+Secondary CTA: See How It Works
+Trust Signals (Below CTA):
+* ✓ No blank-page prompt guessing
+* ✓ White-label PDF exports
+* ✓ Built for Agencies, Freelancers & Growing Teams
+________________
+
+
+[The Problem vs. Solution Section]
+H2: Generic AI Writes Generic Fluff. brandname Knows Your Business.
+Body Copy:
+ChatGPT doesn't know your agency's reporting style, your team's roles, or your company standards. You waste hours pasting context, fixing formatting, and rewriting robotic drafts.
+brandname fixes the two biggest bottlenecks in your business—internal operations and external client communication—inside one connected workspace.
+________________
+
+
+[Core Feature 1: Business Memory]
+Eyebrow Tag: YOUR UNFAIR ADVANTAGE
+H2: Set Your Standards Once with Business Memory.
+Body Copy:
+Never re-explain your business to an AI again. Save your company profile, departments, brand voice, and preferred reporting structure once. Every SOP, checklist, and client report generated in brandname automatically adapts to your rules.
+* Consistent Brand Voice: Every document sounds like your leadership team wrote it.
+* Department-Aware: Automatically tailors instructions for SEO, Content, Sales, Dev, or Ops.
+* Smarter Over Time: The more you build, the better brandname understands how you operate.
+________________
+
+
+[Core Feature 2: Structured SOP Generator]
+Eyebrow Tag: INTERNAL OPERATIONS
+H2: Turn Tribal Knowledge Into Foolproof SOPs—Without Prompt Engineering.
+Body Copy:
+Onboard new hires with total confidence. Instead of staring at an empty chat box, use our guided workflow builder. Select your department, experience level, and process goal—brandname handles the structure, formatting, and edge cases.
+* Guided Step-by-Step Builder: Input your process details in 60 seconds; get a complete, structured SOP.
+* Complete Ops Suite: Generate Work Instructions, Training Guides, QA Checklists, and Department Policies.
+* Zero Missed Steps: Built-in verification checkpoints ensure tasks get done right the first time.
+________________
+
+
+[Core Feature 3: Client Report Generator]
+Eyebrow Tag: CLIENT COMMUNICATION
+H2: Turn Raw Data Exports Into Client-Ready PDF Reports in Seconds.
+Body Copy:
+Stop spending two hours every month formatting spreadsheets and translating metrics for clients. Upload your raw data—brandname extracts the wins, explains the dips, and maps out next month's action plan.
+* Multi-Format Uploads: Drop in CSVs, XLSX files, PDFs, Google Analytics, or Search Console exports.
+* Executive Storytelling: Automatically generates an Executive Summary, Key Achievements, Roadblocks, and Next-Month Strategy.
+* Agency Branding: Export clean, white-labeled PDFs ready to send straight to your client's inbox.
+________________
+
+
+[How It Works: 3-Step Workflow]
+H2: From Raw Input to Ready-to-Send in 3 Steps
+1. Load Your Business Memory: Add your agency or company details, tone, and branding once.
+2. Pick Your Workflow: Choose SOP Builder (fill in a quick guided form) or Client Report (upload your CSV/analytics file).
+3. Review, Brand & Export: Tweak any section inline, apply your logo, and export a polished PDF or share with your team.
+________________
+
+
+[Who It’s For]
+H2: Built for Teams That Run on Processes and Results
+* Marketing & SEO Agencies: Deliver monthly client reports in 5 minutes instead of 2 hours, and standardize campaign execution across account managers.
+* Freelancers & Consultants: Look like a 20-person agency with enterprise-grade deliverables and documented workflows.
+* Growing Small Businesses: Get processes out of the founder's head and into repeatable checklists your staff can actually follow.
+________________
+
+
+[Front Page Pricing Section]
+H2: Simple, Transparent Pricing That Grows With Your Workspace
+Subheadline: Start with a free trial. Upgrade when you're ready to automate your entire documentation department.
+Feature
+	Starter
+	Professional
+	Business
+	Best For
+	Freelancers & Solo Consultants
+	Small Agencies & Growing Teams
+	Established Agencies & Ops Teams
+	Monthly Price
+	$19 / month
+	$49 / month
+	$99 / month
+	Business Memory Profiles
+	1 Brand Profile
+	5 Brand Profiles
+	Unlimited Brand Profiles
+	SOP & Document Generation
+	Up to 15 SOPs / month
+	Up to 60 SOPs / month
+	Unlimited SOPs
+	Client Report Generation
+	Up to 10 Reports / month
+	Up to 40 Reports / month
+	Unlimited Reports
+	File Uploads (CSV, XLSX, PDF)
+	Included
+	Included
+	Priority Large File Processing
+	White-Label PDF Exports
+	Standard Branding
+	Custom Logo & Colors
+	Full White-Label + Custom Templates
+	Team Seats
+	1 User
+	Up to 5 Users
+	Up to 15 Users
+	CTA
+	Start Starter Trial
+	Start Pro Trial (Most Popular)
+	Start Business Trial
+	Custom Order Banner (Directly Below Table):
+Need an Enterprise or Custom Agency Setup?
+Running a multi-department organization or high-volume agency needing custom limits, dedicated onboarding, or tailored workflows? [Contact Us for a Custom Plan]
+________________
+
+
+[FAQ Section]
+H2: Frequently Asked Questions
+Q: How is brandname different from ChatGPT or Claude?
+ChatGPT starts from zero every time and dumps text into a chat window. brandname uses structured intake forms, reads your uploaded spreadsheets directly, remembers your company standards via Business Memory, and outputs formatted, white-label PDFs ready for clients or staff.
+Q: What files can I upload to the Client Report Generator?
+You can upload CSV, XLSX, and PDF exports from Google Analytics, Google Search Console, ad platforms, or enter your KPIs manually.
+Q: Can I customize the exported PDFs with my agency's logo?
+Yes! On the Professional and Business plans, you can apply your own logo, brand colors, and company details to every client report and SOP export.
+Q: Is my client and company data kept private?
+Absolutely. Your uploaded spreadsheets, client metrics, and internal SOPs are encrypted and strictly isolated to your workspace. We never train public AI models on your private business data.
+________________
+
+
+[Final Bottom CTA]
+H2: Ready to Reclaim 10+ Hours Every Week?
+Subheadline: Build your first SOP or client report in under two minutes.
+CTA Button: Get Started Free
+________________
+
+
+________________
+
+
+Page 2: Pricing Page
+SEO Meta Title: Pricing | brandname — Plans for Freelancers, Agencies & Teams
+SEO Meta Description: Transparent monthly pricing for brandname's AI SOP Generator and Client Report Workspace. Choose from Starter, Professional, Business, or a Custom Plan.
+________________
+
+
+[Hero Section]
+H1: Invest in Confidence, Not Busywork.
+Subheadline: One saved client report pays for your entire month. Choose the workspace plan that fits your team's volume.
+________________
+
+
+[Pricing Comparison Table]
+Plan Details
+	Starter
+	Professional (Most Popular)
+	Business
+	Price
+	$19 / mo
+	$49 / mo
+	$99 / mo
+	Ideal For
+	Freelancers & Solo Founders
+	Boutique Agencies & Small Teams
+	Scaling Agencies & Operations Teams
+	AI Engine Quality
+	Full Frontier AI Access
+	Full Frontier AI Access
+	Full Frontier AI Access
+	Business Memory Profiles
+	1 Organization
+	Up to 5 Brands / Clients
+	Unlimited Brands / Clients
+	AI SOPs & Checklists
+	15 documents / mo
+	60 documents / mo
+	Unlimited documents
+	AI Client Reports
+	10 reports / mo
+	40 reports / mo
+	Unlimited reports
+	Data Imports (CSV/XLSX/PDF)
+	Up to 5MB per file
+	Up to 25MB per file
+	Up to 100MB per file
+	White-Label PDF Branding
+	Basic Header
+	Custom Logo & Brand Colors
+	Full Custom White-Labeling
+	Team Collaboration
+	1 Seat
+	5 Team Seats
+	15 Team Seats
+	Support
+	Email Support
+	Priority Email & Chat
+	Dedicated Priority Support
+	Get Started
+	Choose Starter
+	Choose Professional
+	Choose Business
+	________________
+
+
+[Custom Order Option Card]
+H3: Custom Plan — Built Around Your Exact Workflow
+Managing 50+ agency clients, multiple business units, or strict compliance requirements? We'll tailor a custom package with:
+* Custom seat counts and document volume
+* Dedicated Business Memory architecture for multi-brand holdings
+* Custom export templates and priority onboarding
+* Consolidated invoicing
+CTA Button: Request Custom Order
+________________
+
+
+[Pricing FAQ]
+H2: Billing & Plan Questions
+Q: Do you limit AI quality on lower tiers?
+No. Every plan uses our highest-accuracy AI workflows. Plans only differ by monthly document volume, number of team seats, and white-label customization options.
+Q: Can I upgrade or downgrade anytime?
+Yes. You can switch plans, add seats, or cancel your subscription directly from your workspace billing settings with one click.
+Q: What happens if I need more reports or SOPs mid-month?
+You can upgrade to the next tier anytime—your new limits unlock immediately, and we only charge the prorated difference.
+________________
+
+
+Page 3: Policies Page
+SEO Meta Title: Privacy Policy, Terms of Service & Refund Policy | brandname
+SEO Meta Description: Read brandname's Terms of Service, Data Privacy Policy, AI Security commitments, and Subscription Refund Policy.
+________________
+
+
+[Header]
+H1: Legal & Workspace Policies
+Subheadline: Last Updated: November 2026. Clear, plain-English policies governing how you use brandname and how we protect your business data.
+________________
+
+
+1. Privacy & Data Security Policy
+At brandname, your internal SOPs, client analytics, and business metrics are treated as strictly confidential intellectual property.
+* Data Ownership: You retain 100% ownership of all uploaded files (CSVs, spreadsheets, PDFs), Business Memory profiles, and AI-generated outputs.
+* Zero Model Training on Your Data: We do not sell your data, and we never use your private business documents or client reports to train public AI models.
+* Encryption & Storage: All data is encrypted in transit (TLS 1.2+) and at rest (AES-256). Uploaded files are processed securely to generate your requested reports and stored privately within your workspace.
+* Data Deletion: You may delete any document, Business Memory profile, or your entire account at any time, permanently purging your data from our active servers.
+________________
+
+
+2. Terms of Service
+By creating an account or subscribing to brandname, you agree to the following terms:
+* Permitted Use: You may use brandname to generate internal documentation, standard operating procedures, and commercial client reports for your business or agency clients.
+* Account Security: You are responsible for maintaining the confidentiality of your login credentials and managing access permissions for team members invited to your workspace.
+* Acceptable Use: You agree not to upload malicious files, attempt to reverse-engineer the platform, or use automated scripts to abuse generation limits.
+* AI Output Responsibility: While brandname is engineered for high accuracy using structured inputs and your uploaded data, you are responsible for reviewing generated SOPs and client reports before publishing or distributing them to third parties.
+________________
+
+
+3. Subscription, Billing & Refund Policy
+* Billing Cycle: Subscriptions (Starter, Professional, Business, and Custom Plans) are billed in advance on a recurring monthly basis unless canceled prior to your renewal date.
+* Cancellations: You can cancel your subscription at any time from your account settings. Upon cancellation, you will retain full access to your plan features until the end of your current billing period.
+* Refunds: If you are unsatisfied with brandname within the first 7 days of your initial paid subscription and have generated fewer than 5 documents, contact support for a full refund. Renewals and partial months are non-refundable.
+* Custom Orders: Custom plans are governed by the specific service agreement and invoicing schedule agreed upon at checkout.
+________________
+
+
+4. Contact & Legal Inquiries
+For privacy requests, data deletion, custom enterprise agreements, or billing questions, contact our team at: support@brandname.com
+________________

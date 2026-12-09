@@ -7,17 +7,56 @@ export function Button({ className = '', tone = 'neutral', ...props }:
   return <button type="button" {...props} className={`button button--${tone} ${className}`} />;
 }
 
-export function Input({ label, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; ref?: Ref<HTMLInputElement> }) {
+export function Input({ label, hint, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; ref?: Ref<HTMLInputElement> }) {
   const fieldId = useId();
+  const hintId = useId();
   const id = props.id ?? fieldId;
-  return <div className="field"><label htmlFor={id}>{label}</label><input {...props} id={id} ref={ref} /></div>;
+  const describedBy = [props['aria-describedby'], hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
+  return <div className="field">
+    <label htmlFor={id}>{label}</label>
+    <input {...props} id={id} ref={ref} aria-describedby={describedBy} />
+    {hint && <span id={hintId} className="field-hint">{hint}</span>}
+  </div>;
 }
 
-export function Select({ label, children, ...props }:
-  SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+export function Select({ label, hint, children, ...props }:
+  SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string }) {
   const fieldId = useId();
+  const hintId = useId();
   const id = props.id ?? fieldId;
-  return <div className="field"><label htmlFor={id}>{label}</label><select {...props} id={id}>{children}</select></div>;
+  const describedBy = [props['aria-describedby'], hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
+  return <div className="field">
+    <label htmlFor={id}>{label}</label>
+    <select {...props} id={id} aria-describedby={describedBy}>{children}</select>
+    {hint && <span id={hintId} className="field-hint">{hint}</span>}
+  </div>;
+}
+
+export function Stepper({ steps, current, onSelect, disabled = false }: {
+  steps: readonly string[];
+  current: number;
+  onSelect?: (index: number) => void;
+  disabled?: boolean;
+}) {
+  return <ol className="stepper-list" aria-label="Progress steps">
+    {steps.map((label, index) => {
+      const done = index < current;
+      const active = index === current;
+      const stateClass = active ? 'stepper-item--current' : done ? 'stepper-item--done' : '';
+      const content = <>
+        <span className="stepper-index" aria-hidden="true">{done ? '✓' : index + 1}</span>
+        <span>{label}</span>
+      </>;
+      return <li key={label}>
+        {onSelect && !active ? <button type="button" className={`stepper-item ${stateClass}`} disabled={disabled}
+          aria-current={active ? 'step' : undefined} onClick={() => onSelect(index)}>
+          {content}
+        </button> : <div className={`stepper-item ${stateClass}`} aria-current={active ? 'step' : undefined}>
+          {content}
+        </div>}
+      </li>;
+    })}
+  </ol>;
 }
 
 export function Dialog({ title, onClose, children, id, sheet = false, fallbackFocus }: {

@@ -8,6 +8,15 @@ export type Template = { id: string; title: string; kind: string; description?: 
 type Revision = { revision: number; title: string; status: string; savedAt: string };
 type RevisionText = Revision & { content: string };
 
+const templateKindLabels: Record<string, string> = {
+  sop: 'Standard operating procedure',
+  report: 'Client report',
+  'work-instruction': 'Work instruction',
+  'training-guide': 'Training guide',
+  'qa-checklist': 'QA checklist',
+  policy: 'Department policy',
+};
+
 export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
   workspaceId: string; owner: boolean; canEdit: boolean; onSelect: (item: Template) => void;
 }) {
@@ -45,6 +54,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
   function cards(templates: Template[], saved = false) {
     return <ul className="template-grid">{templates.map(item => <li key={item.id} className="panel template-card">
       <h3>{item.title}</h3>
+      <p className="muted text-xs">{templateKindLabels[item.kind] ?? item.kind.replaceAll('-', ' ')} · Works without AI</p>
       {item.description && <p>{item.description}</p>}
       <div className="flex flex-wrap gap-2">
         <Button aria-label={'Preview ' + item.title} onClick={() => setPreview(item)}>Preview</Button>
@@ -56,6 +66,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
 
   return <section className="settings-panel">
     <h2>Starter templates</h2>
+    <p className="muted">Pick a ready-made structure to start quickly. Templates fill directly inside your workspace without sending data to AI.</p>
     <h3>SOPs &amp; checklists</h3>
     {cards(starterTemplates.filter(item => item.kind !== 'report'))}
     <h3>Client reports</h3>

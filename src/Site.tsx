@@ -83,7 +83,6 @@ function WorkflowCue({ Icon }: { Icon: typeof FileText }) {
 
 function PlanComparison() {
   const rows = [
-    ['Monthly price', ...plans.map(plan => 'US$' + plan.usd)],
     ['Best for', ...plans.map(plan => plan.audience)],
     ['Team members', ...plans.map(plan => plan.seats)],
     ['Saved Business Memory profiles', ...plans.map(plan => plan.profiles ?? 'Unlimited')],
@@ -94,28 +93,78 @@ function PlanComparison() {
     ['Branding on exported PDFs', 'Basic header', 'Your logo and brand color', 'Your logo and brand color'],
   ].map(([label, ...values]) => ({ label, values, shared: new Set(values).size === 1 }));
   return <section id="compare-plans" className="material-section plan-comparison" aria-labelledby="compare-heading" aria-describedby="planned-upload-note">
-    <h2 id="compare-heading">Compare plans</h2>
-    <p>See how many people, drafts, and reports each plan includes.</p>
-    <p id="planned-upload-note">Uploads are limited to {commercial.uploadMegabytes} MB per file today. Larger limits are planned and depend on Hostinger staging tests.</p>
-    <div className="plan-table">
+    <div className="flex flex-col gap-2 mb-6">
+      <h2 id="compare-heading" className="text-2xl font-bold tracking-tight">Compare plans in detail</h2>
+      <p className="text-muted">Review team limits, storage quotas, and feature allocations side by side.</p>
+      <p id="planned-upload-note" className="text-xs text-muted">Uploads are limited to {commercial.uploadMegabytes} MB per file today. Larger limits are planned and depend on Hostinger staging tests.</p>
+    </div>
+    <div className="plan-table shadow-sm">
       <table>
-        <thead><tr><th scope="col">What’s included</th>{plans.map(plan =>
-          <th scope="col" data-plan={plan.id} key={plan.id}>{plan.name}</th>)}</tr></thead>
-        <tbody>{rows.map(({ label, values, shared }) => <tr key={label} className={shared ? 'plan-comparison-shared' : undefined}>
-          <th scope="row">{label}{shared && <small>Same on all plans</small>}</th>
-          {values.map((value, index) => <td key={plans[index].id} data-plan={plans[index].id}>{value}</td>)}
-        </tr>)}</tbody>
+        <thead>
+          <tr>
+            <th scope="col">Features</th>
+            {plans.map(plan =>
+              <th scope="col" data-plan={plan.id} key={plan.id} className={plan.featured ? 'plan-header-featured bg-accent-soft' : ''}>
+                <div className="flex flex-col gap-1 py-1">
+                  <span className="font-bold text-base text-ink">{plan.name}</span>
+                  <span className="text-xl font-extrabold text-accent">US${plan.usd}<small className="text-xs font-normal text-muted">/mo</small></span>
+                  {plan.featured && <span className="inline-block px-2 py-0.5 text-xs font-semibold bg-accent text-on-accent rounded-full w-fit mt-1">Most Popular</span>}
+                </div>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ label, values, shared }) => (
+            <tr key={label} className={shared ? 'plan-comparison-shared' : ''}>
+              <th scope="row">
+                <span className="font-medium text-ink">{label}</span>
+                {shared && <small className="block text-xs text-muted font-normal">Same on all plans</small>}
+              </th>
+              {values.map((value, index) => (
+                <td key={plans[index].id} data-plan={plans[index].id}>
+                  <span className={plans[index].featured ? 'font-semibold text-ink' : 'text-muted'}>{value}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr className="plan-table-actions">
+            <th scope="row">Get started</th>
+            {plans.map(plan => (
+              <td key={plan.id} data-plan={plan.id}>
+                <a className={`button ${plan.featured ? 'button--primary' : 'button--neutral'} w-full text-center text-xs py-2`} href={sitePath('/?workspace=1&account=signup')}>
+                  Start free trial
+                </a>
+              </td>
+            ))}
+          </tr>
+        </tbody>
       </table>
     </div>
     <div className="plan-comparison-mobile">
       {plans.map((plan, index) => <details className="material-card" data-plan={plan.id} key={plan.id}>
-        <summary><strong>{plan.name}</strong><span>US${plan.usd} / month</span></summary>
-        <dl>{rows.slice(1).map(({ label, values, shared }) => <div key={label} className={shared ? 'plan-comparison-shared' : undefined}>
-          <dt>{label}{shared && <small>Same on all plans</small>}</dt><dd>{values[index]}</dd>
-        </div>)}</dl>
+        <summary>
+          <div className="flex justify-between items-center w-full pr-4">
+            <strong>{plan.name}</strong>
+            <span className="font-bold text-accent">US${plan.usd} / mo</span>
+          </div>
+        </summary>
+        <dl>
+          {rows.map(({ label, values, shared }) => <div key={label} className={shared ? 'plan-comparison-shared' : undefined}>
+            <dt>{label}{shared && <small>Same on all plans</small>}</dt>
+            <dd>{values[index]}</dd>
+          </div>)}
+          <div className="pt-3">
+            <a className={`button ${plan.featured ? 'button--primary' : 'button--neutral'} w-full text-center`} href={sitePath('/?workspace=1&account=signup')}>
+              Start free trial
+            </a>
+          </div>
+        </dl>
       </details>)}
     </div>
-    <a className="text-link" href={sitePath('/policies#billing')}>Read the billing and refund policy</a>
+    <div className="mt-6">
+      <a className="text-link" href={sitePath('/policies#billing')}>Read the billing and refund policy</a>
+    </div>
   </section>;
 }
 
@@ -150,6 +199,7 @@ export default function Site() {
   const { theme, changeTheme } = useTheme();
   const [tourOpen, setTourOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
+  const [sampleKind, setSampleKind] = useState<'sop' | 'report'>('sop');
 
   const tourButton = useRef<HTMLButtonElement>(null);
   function closeTour() {
@@ -223,6 +273,35 @@ export default function Site() {
             <p>{text}</p>
           </li>)}</ol>
         </section>
+        <section className="material-section" aria-labelledby="sample-output-title">
+          <div className="onboarding-head">
+            <div>
+              <h2 id="sample-output-title">See what a finished draft looks like</h2>
+              <p>Sample output using fictional company details. Switch tabs to preview each format.</p>
+            </div>
+            <div role="tablist" aria-label="Sample document format" className="segmented-control">
+              <button type="button" role="tab" className="segmented-tab" aria-selected={sampleKind === 'sop'}
+                onClick={() => setSampleKind('sop')}>Sample SOP</button>
+              <button type="button" role="tab" className="segmented-tab" aria-selected={sampleKind === 'report'}
+                onClick={() => setSampleKind('report')}>Sample client report</button>
+            </div>
+          </div>
+          <div className="sample-preview-card" role="tabpanel" aria-label={sampleKind === 'sop' ? 'Sample SOP preview' : 'Sample client report preview'}>
+            <div className="onboarding-head">
+              <strong>{sampleKind === 'sop' ? 'New Client Onboarding SOP' : 'November Search & Traffic Report — Northwind Baking'}</strong>
+              <span className="muted text-xs">Sample preview · Editable before PDF export</span>
+            </div>
+            <div key={sampleKind} className="sample-preview-body step-transition">
+              {sampleKind === 'sop'
+                ? '1. Goal and scope\nGive every new client a consistent kickoff within two business days.\n\n2. Step-by-step\n• Confirm signed agreement and primary contact.\n• Set up the client profile and brand colors in Business Memory.\n• Send the welcome checklist and schedule the kickoff call.\n\n3. Checks before approval\nConfirm dates, owner names, and access links before marking Approved.'
+                : 'Reporting period: Nov 1 – Nov 30 (compared with Oct 1 – Oct 31)\n\nKey metrics checked:\n• Organic clicks: 1,840 vs 1,420 (+420 clicks, +29.6% relative change)\n• Qualified leads: 54 vs 45 (+9 leads, +20.0% relative change)\n\nNext steps for review:\n• Expand top-performing seasonal recipe pages ahead of December.\n• Keep weekly conversion checks before next month’s PDF export.'}
+            </div>
+            <div className="material-actions">
+              <a className="button button--primary" href={sitePath('/?demo=1')}>Explore the live demo</a>
+              <a className="button button--neutral" href={sitePath('/?workspace=1&account=signup')}>Start free 14-day trial</a>
+            </div>
+          </div>
+        </section>
         <section className="material-section"><h2>Built for teams that run on processes and results</h2>
           <div className="material-grid">
             {[['Marketing and SEO agencies', 'Standardize campaign work and create monthly client reports.'], ['Freelancers and consultants', 'Show clients what changed and what you plan to do next.'], ['Growing small businesses', 'Turn recurring work into clear checklists your team can follow.']].map(([title, text]) => <article className="material-card" key={title}><h3>{title}</h3><p>{text}</p></article>)}
@@ -262,9 +341,9 @@ export default function Site() {
         <div className="material-page-heading"><h1>Workspace policies</h1><p>Last updated: December 2, 2026</p></div>
         <nav className="policy-links" aria-label="On this page"><a href="#privacy">Privacy and data security</a><a href="#terms">Terms of use</a><a href="#billing">Billing and refunds</a><a href="#contact">Contact</a></nav>
         <div className="material-policy">
-          <section id="privacy"><h2>Your workspace data</h2><p>Documents are accessible to members with the appropriate workspace role. Owners can download eligible workspace data. Account deletion is available in Settings.</p></section>
-          <section id="terms"><h2>Terms of use and human review</h2><p>Use the workspace for business processes and client reports. Review generated work before distributing it.</p><p>You can draft with a basic template. When you use an AI draft, your brief and selected company details are sent to our AI service to write the draft.</p></section>
-          <section id="billing"><h2>Subscriptions and refunds</h2><p>Paid plans are opening soon. The free trial does not require a card and ends without a charge.</p><p>{refundPolicy}</p></section>
+          <section id="privacy"><h2>Your workspace data</h2><p>Documents and Business Memory belong to your workspace and are accessible only to members with the matching role (Owner, Editor, or Viewer).</p><p>Workspace owners can download a copy of eligible workspace data anytime or permanently delete their account directly in Settings — no support ticket required.</p></section>
+          <section id="terms"><h2>Terms of use and human review</h2><p>Use ScribeOps for business procedures and client reports. Always review drafts carefully before approving or sharing with clients.</p><p>AI drafting is optional. Built-in starter templates and manual editing work completely inside your workspace without sending data to external AI services. When you choose an AI draft, only your brief and the specific Business Memory notes you select are sent.</p></section>
+          <section id="billing"><h2>Subscriptions and refunds</h2><p>Paid plans are opening soon. The 14-day free trial never asks for a payment card and stops automatically without any charge when it ends.</p><p>{refundPolicy}</p></section>
           {brand.supportEmail && <section id="contact"><h2>Contact</h2><a className="text-link" href={'mailto:' + brand.supportEmail}>{brand.supportEmail}</a></section>}
         </div>
       </>}

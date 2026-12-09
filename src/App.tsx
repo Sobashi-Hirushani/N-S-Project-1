@@ -71,6 +71,7 @@ export default function App() {
           <ThemeControl value={theme} onChange={changeTheme} />
     </>}>
         <div className="demo-label"><span aria-hidden="true" /> Demo workspace · Synthetic data only</div>
+        <div key={page.id} className="m3-page-transition">
         {page.id === 'overview' && <><a className="button button--neutral" href="#create">Create a document</a><Dashboard onOpen={setPreview} /></>}
         {page.id === 'documents' && fullDocument && <article className="panel settings-panel">
           <a className="text-link" href={sitePath('/?demo=1#documents')}>Back to all documents</a>
@@ -106,11 +107,16 @@ export default function App() {
         </section>}
         {page.future && page.id !== 'create' && <>
           <div className="page-heading"><div><h1>{page.label}</h1></div></div>
-          <section className="panel"><State kind="empty" title="Planned feature">
-            <p>{page.label} is outside the frontend foundation milestone.</p>
-            <a className="button button--neutral" href="#overview">Back to overview</a>
+          <section className="panel"><State kind="empty" title={`Sign in to use ${page.label}`}>
+            <p>This sample workspace is read-only. Create a free workspace or sign in to use {page.label} with your own documents.</p>
+            <div className="flex flex-wrap gap-2">
+              <a className="button button--primary" href={sitePath('/?workspace=1&account=signup')}>Start free trial</a>
+              <a className="button button--neutral" href={sitePath('/?workspace=1')}>Sign in</a>
+              <a className="button button--quiet" href="#overview">Back to overview</a>
+            </div>
           </State></section>
         </>}
+        </div>
       {preview && <Dialog title={preview.title} onClose={() => setPreview(null)}>
         <p className="muted">Read-only sample · {preview.type} · {preview.status}</p>
         <p>{preview.summary}</p>

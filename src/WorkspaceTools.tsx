@@ -2,7 +2,7 @@ import { useDraftGuidance } from './DraftGuidance';
 import { BusinessDraftAllowance } from './BusinessDraftAllowance';
 import type { DraftAllowance } from './BusinessDraftAllowance';
 import { sitePath } from './site-path';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
 import { limitProfileField, memoryProfileTypes, profileScope } from './memory-fields';
@@ -120,6 +120,23 @@ export function TeamTools({ workspaceId, owner, onJoined }: {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [token, setToken] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    if (!owner) return;
+    let active = true;
+    void Promise.all([api<Member[]>(path), api<Invitation[]>(path + '/invitations')])
+      .then(([list, pending]) => {
+        if (!active) return;
+        setMembers(list);
+        setInvitations(pending);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [owner, path]);
+
+  const inviteUrl = token ? new URL(sitePath('/invite#code=' + token), location.origin).href : '';
+
   return <details className="panel settings-panel">
     <summary>Team access</summary>
     {owner && <>
@@ -128,7 +145,7 @@ export function TeamTools({ workspaceId, owner, onJoined }: {
         setMembers(list);
         setInvitations(pending);
         return 'Team list refreshed.';
-      })}>Show members and invitations</Button>
+      })}>{members ? 'Refresh members and invitations' : 'Show members and invitations'}</Button>
       {members && <><h3>Members</h3><ul className="grid gap-3">{members.map((member) => <li key={member.id}>
         <span>{member.email} · {member.role}</span>
         {member.role !== 'owner' && <>
@@ -158,11 +175,12 @@ export function TeamTools({ workspaceId, owner, onJoined }: {
             setToken('');
             return 'Invitation revoked.';
           })}>Revoke invitation for {invite.email}</Button>
-        </li>)}</ul> : <p>No pending invitations.</p>}
+        </li>)}</ul> : <p className="muted">No pending invitations.</p>}
       </>}
       <form className="grid gap-2" onSubmit={action.form(async (fields) => {
         const invite = await api<{ token: string; emailSent: boolean; emailQueued?: boolean }>(path, 'POST', fields);
         setToken(invite.token);
+        setCopiedLink(false);
         setInvitations(await api<Invitation[]>(path + '/invitations'));
         if (invite.emailQueued) return 'Invitation email queued. You can also share the link directly.';
         return invite.emailSent ? 'Invitation email sent. The link expires in seven days.' : 'Share the invitation link directly. It expires in seven days.';
@@ -170,7 +188,15 @@ export function TeamTools({ workspaceId, owner, onJoined }: {
         <Input label="Invite email" name="email" type="email" required />
         <Select label="Member role" name="role"><option value="editor">Editor</option><option value="viewer">Viewer</option></Select>
         <Button type="submit" disabled={action.busy}>Create invitation</Button>
-        {token && <Input label="Invitation link to share" readOnly value={new URL(sitePath('/invite#code=' + token), location.origin).href} />}
+        {token && <div className="invite-share-row">
+          <Input label="Invitation link to share" readOnly value={inviteUrl} />
+          <Button tone="neutral" onClick={() => {
+            void navigator.clipboard?.writeText(inviteUrl).then(() => {
+              setCopiedLink(true);
+              window.setTimeout(() => setCopiedLink(false), 2000);
+            }).catch(() => {});
+          }}>{copiedLink ? 'Copied' : 'Copy link'}</Button>
+        </div>}
       </form>
     </>}
     <form className="grid gap-2" onSubmit={action.form(async (fields) => {
@@ -189,6 +215,8 @@ export function WorkspaceBrand({ workspaceId }: { workspaceId: string }) {
   const action = useAction();
   const path = '/workspaces/' + workspaceId + '/brand';
   const [logo, setLogo] = useState<File | null>(null);
+  const [savedLogoVisible, setSavedLogoVisible] = useState(true);
+  const [logoVersion, setLogoVersion] = useState(0);
   const [style, setStyle] = useState({ label: '', color: '#3730a3' });
   useEffect(() => {
     let active = true;
@@ -196,8 +224,30 @@ export function WorkspaceBrand({ workspaceId }: { workspaceId: string }) {
     return () => { active = false; };
   }, [path]);
 
+  const logoPreviewUrl = useMemo(() => (logo ? URL.createObjectURL(logo) : ''), [logo]);
+  useEffect(() => {
+    return () => {
+      if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl);
+    };
+  }, [logoPreviewUrl]);
+
+  const previewLogo = logoPreviewUrl || (savedLogoVisible ? sitePath('/api' + path + '/logo?v=' + logoVersion) : '');
+
   return <details className="panel settings-panel">
     <summary>PDF branding</summary>
+    <div className="brand-pdf-preview" aria-label="Live PDF header preview">
+      <svg className="brand-pdf-accent" viewBox="0 0 120 4" preserveAspectRatio="none" aria-hidden="true">
+        <rect width="120" height="4" fill={style.color || '#3730a3'} />
+      </svg>
+      <div className="brand-pdf-header">
+        <div>
+          <strong>{style.label.trim() || 'Your PDF brand header'}</strong>
+          <small> · Approved PDF Export</small>
+        </div>
+        {previewLogo && <img src={previewLogo} alt="" className="brand-pdf-logo" onError={() => { if (!logoPreviewUrl) setSavedLogoVisible(false); }} />}
+      </div>
+      <div className="brand-pdf-skeleton" aria-hidden="true"><span /><span /></div>
+    </div>
     <form className="grid gap-2" onSubmit={action.form(async (fields) => {
       setStyle(await api<typeof style>(path, 'PUT', fields));
       return 'PDF branding saved.';
@@ -214,6 +264,9 @@ export function WorkspaceBrand({ workspaceId }: { workspaceId: string }) {
       void action.run(async () => {
         const response = await fetch(sitePath('/api' + path + '/logo'), { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: logo });
         if (!response.ok) throw new Error('The logo could not be saved. Use a PNG under 128 KB and 512 × 512 pixels.');
+        setLogo(null);
+        setSavedLogoVisible(true);
+        setLogoVersion((v) => v + 1);
         return 'Logo saved for future PDF exports.';
       });
     }}>
@@ -222,6 +275,8 @@ export function WorkspaceBrand({ workspaceId }: { workspaceId: string }) {
         <Button type="submit" disabled={action.busy || !logo}>Upload PDF logo</Button>
         <Button disabled={action.busy} onClick={() => void action.run(async () => {
           await api(path + '/logo', 'DELETE');
+          setLogo(null);
+          setSavedLogoVisible(false);
           return 'Logo removed.';
         })}>Remove logo</Button>
       </div>

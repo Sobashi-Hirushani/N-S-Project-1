@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
 import type { MemoryProfile } from './memory-fields';
-import { Button, Input, Select, State } from './ui';
+import { Button, Input, Select, State, Stepper } from './ui';
 
 type Metric = { metric: string; unit: string; current: string; previous: string };
 type DateRange = { start: string; end: string };
@@ -27,6 +27,31 @@ const decimalPattern = '-?[0-9]{1,12}([.][0-9]{1,6})?';
 const maxMetrics = 30;
 const steps = ['Client and period', 'Add data', 'Check the numbers', 'Create the report'];
 const reportTypes = ['Performance summary', 'Search performance', 'Sales summary', 'Custom report'];
+const metricPresets = [
+  { metric: 'Website clicks', unit: 'clicks' },
+  { metric: 'Qualified leads', unit: 'leads' },
+  { metric: 'Revenue', unit: '$' },
+  { metric: 'Conversion rate', unit: '%' },
+];
+
+function downloadSampleCsv() {
+  const csv = [
+    'metric,value,unit',
+    'Website clicks,1840,clicks',
+    'Qualified leads,54,leads',
+    'Revenue,12500,$',
+    'Conversion rate,2.9,%',
+  ].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'sample-report-metrics.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function ClientReport({ workspaceId, documentId, currentText, disabled, onDraft }: {
   workspaceId: string; documentId: string; currentText: string; disabled: boolean; onDraft: (text: string) => void;
@@ -104,6 +129,22 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     setCandidate('');
   }
 
+  function addPresetMetric(preset: { metric: string; unit: string }) {
+    const emptyIndex = data.metrics.findIndex(item => !item.metric && !item.unit && !item.current && !item.previous);
+    if (emptyIndex >= 0) {
+      update({
+        ...data,
+        metrics: data.metrics.map((item, idx) => idx === emptyIndex ? { ...item, ...preset } : item),
+      });
+      return;
+    }
+    if (data.metrics.length >= maxMetrics) return;
+    update({
+      ...data,
+      metrics: [...data.metrics, { ...blank, ...preset }],
+    });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!saved) return;
@@ -162,6 +203,8 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     <h2>Client report builder</h2>
     <p>Step {step + 1} of {steps.length}</p>
     <progress aria-label="Report builder progress" value={step + 1} max={steps.length} />
+    <Stepper steps={steps} current={step} disabled={locked} onSelect={(index) => { if (index < step) goTo(index); }} />
+    <div key={step} className="grid gap-3 step-transition">
     <h3 ref={stepHeading} tabIndex={-1}>{steps[step]}</h3>
     {step === 0 && <form className="grid gap-3" onSubmit={event => { event.preventDefault(); goTo(1); }}>
       <fieldset className="grid gap-2" disabled={locked}>
@@ -207,6 +250,9 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
       <fieldset className="grid gap-2" disabled={locked}>
         <legend>Import metrics</legend>
         <p>Use CSV, values-only XLSX or a selectable-text PDF. Google mappings accept a single full-period summary row in CSV.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button tone="neutral" onClick={downloadSampleCsv}>Download sample CSV</Button>
+        </div>
         <Select label="Import format" value={mapping} onChange={(event) => setMapping(event.target.value)}>
           <option value="">Metric and value file</option>
           <option value="ga4">Google Analytics summary CSV</option>
@@ -216,7 +262,8 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
           setTarget(event.target.value === 'previous' ? 'previous' : 'current')}>
           <option value="current">Reporting period</option><option value="previous">Comparison period</option>
         </Select>}
-        <Input label="Metrics file" type="file" accept={mapping ? '.csv' : '.csv,.xlsx,.pdf'}
+        <Input label="Metrics file" hint={`Accepts CSV, values-only Excel (.xlsx), or selectable-text PDF up to ${uploadMb} MB.`}
+          type="file" accept={mapping ? '.csv' : '.csv,.xlsx,.pdf'}
           onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         <Button type="submit" disabled={!file}>Import metrics</Button>
       </fieldset>
@@ -224,11 +271,19 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     <form className="grid gap-3" onSubmit={submit}>
       <fieldset className="grid gap-2" disabled={locked}>
         <legend>Metrics and sources</legend>
-        <Input label="Reporting source" required maxLength={120} value={data.source}
+        <Input label="Reporting source" hint="Where these numbers came from, e.g. Google Analytics or November invoice sheet." required maxLength={120} value={data.source}
           onChange={(event) => update({ ...data, source: event.target.value })} />
         {data.comparison && <Input label="Comparison source" required maxLength={120} value={data.comparisonSource}
             onChange={(event) => update({ ...data, comparisonSource: event.target.value })} />}
-        <p>Use one row per metric and the same unit for both periods. Leave unavailable values blank.</p>
+        <div className="metric-preset-bar" aria-label="Quick-add common metrics">
+          <span className="metric-preset-label">Quick-add common metrics</span>
+          {metricPresets.map(preset => <Button key={preset.metric} tone="neutral"
+            disabled={locked || data.metrics.length >= maxMetrics}
+            onClick={() => addPresetMetric(preset)}>
+            + {preset.metric} ({preset.unit})
+          </Button>)}
+        </div>
+        <p className="muted">Use one row per metric and the same unit for both periods. Leave unavailable values blank.</p>
         {data.metrics.map((metric, index) => {
           const updateRow = (values: Partial<Metric>) => update({ ...data, metrics: data.metrics.map((item, row) =>
             row === index ? { ...item, ...values } : item) });
@@ -236,7 +291,7 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
             <legend>Metric {index + 1}</legend>
             <Input label={'Metric name ' + (index + 1)} value={metric.metric} required maxLength={60}
               onChange={(event) => updateRow({ metric: event.target.value })} />
-            <Input label={'Unit ' + (index + 1)} value={metric.unit} required maxLength={24}
+            <Input label={'Unit ' + (index + 1)} hint="e.g. %, $, clicks" value={metric.unit} required maxLength={24}
               onChange={(event) => updateRow({ unit: event.target.value })} />
             <Input label={'Reporting value ' + (index + 1)} value={metric.current} inputMode="decimal" pattern={decimalPattern}
               onChange={(event) => updateRow({ current: event.target.value })} />
@@ -281,9 +336,12 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     {step === 3 && canCompile && <>
       <p>The report uses the numbers you just checked. It can be edited before approval and downloaded from the document after approval.</p>
       <BusinessDraftAllowance allowance={allowance} />
-      {ai && <label><input type="checkbox" checked={useAi} disabled={locked} onChange={(event) => { setUseAi(event.target.checked); setCandidate(''); }} />
-        {' '}Use AI to suggest observations from the calculated results
-      </label>}
+      {ai && <div className="grid gap-1">
+        <label><input type="checkbox" checked={useAi} disabled={locked} onChange={(event) => { setUseAi(event.target.checked); setCandidate(''); }} />
+          {' '}Use AI to suggest observations from the calculated results
+        </label>
+        <span className="field-hint">Optional: only sends the checked report numbers and selected Business Memory notes to Google when ticked.</span>
+      </div>}
       {guidance.controls}
       <div className="flex flex-wrap gap-2">
         <Button disabled={locked} onClick={() => goTo(2)}>Back to the numbers</Button>
@@ -314,6 +372,7 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
         {candidate.length > 16000 && <p>The report is too long for the editor. Shorten the input and create a new preview.</p>}
       </>}
     </>}
+    </div>
     <p role="status">{busy ? 'Working…' : message}</p>
     {failure && <p role="alert">{failure}</p>}
   </section>;

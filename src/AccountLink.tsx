@@ -78,7 +78,7 @@ export default function AccountLink() {
             defaultValue={token} required minLength={64} maxLength={64} autoComplete="one-time-code" />}
         {reset && <>
           <PasswordInput label="New password" name="password" required minLength={12} maxLength={256} autoComplete="new-password" />
-          <PasswordInput label="Confirm new password" name="passwordConfirmation" required minLength={12} maxLength={256} autoComplete="new-password" />
+          <PasswordInput label="Confirm new password" name="passwordConfirmation" hint="Enter the same password a second time to confirm." required minLength={12} maxLength={256} autoComplete="new-password" />
         </>}
         <Button type="submit" tone="primary" disabled={busy}>{action}</Button>
       </form>}

@@ -45,7 +45,7 @@ export function WorkspaceShell({ current, workspace, detail, actions, search, fo
           <a href={id === 'overview' && !demo ? '#workspace' : '#' + id}
             aria-current={current === id ? 'page' : undefined} onClick={onNavigate}>
             <Icon size={17} aria-hidden="true" /><span>{!demo && id === 'settings' ? 'Settings' : label}</span>
-            {demo && future && <span className="nav-later">Later</span>}
+            {demo && future && <span className="nav-later">Sign in</span>}
           </a>
         </li>)}</ul>
       </div>)}
@@ -55,7 +55,7 @@ export function WorkspaceShell({ current, workspace, detail, actions, search, fo
   const quickLinks = [
     { id: 'overview', label: 'Overview', Icon: pages[0].icon },
     { id: 'documents', label: 'Docs', Icon: Files },
-    ...(canCreate ? [{ id: 'create', label: demo ? 'Create · Later' : 'Create', Icon: Plus }] : []),
+    ...(canCreate ? [{ id: 'create', label: 'Create', Icon: Plus }] : []),
     ...(demo ? [{ id: 'settings', label: 'Appearance', Icon: SunMoon }] : [{ id: 'memory', label: 'Memory', Icon: Database }]),
   ];
   const appearance = themeControl && <div className="workspace-theme"><span>Theme</span>{themeControl}</div>;
@@ -78,7 +78,13 @@ export function WorkspaceShell({ current, workspace, detail, actions, search, fo
           <Button className="menu-trigger" tone="quiet" aria-label="Open navigation" aria-haspopup="dialog"
             aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><Menu size={22} aria-hidden="true" /></Button>
           <span className="mobile-brand">{brand.name}</span>
-          <span className="breadcrumb"><strong>{workspace}</strong><ChevronRight size={15} aria-hidden="true" /><span>{label}</span></span>
+          <span className="breadcrumb">
+            <a href={demo ? '#overview' : '#workspace'} className="hover:underline" style={{ color: 'inherit', textDecoration: 'none' }}>
+              <strong>{workspace}</strong>
+            </a>
+            <ChevronRight size={15} aria-hidden="true" />
+            <span>{label}</span>
+          </span>
         </div>
         {!demo && search}
         <div className="header-actions">{actions}</div>

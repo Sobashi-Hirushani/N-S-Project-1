@@ -17,14 +17,54 @@ function toIsoDate(d = new Date()) {
 }
 
 export function createMockDb() {
+  const seedDate = nowDate();
   const tables = {
-    accounts: new Map(), // id -> { id, email, password_hash, created_at }
-    account_details: new Map(), // account_id -> { account_id, display_name, terms_accepted_at }
+    accounts: new Map([
+      ['00000000-0000-0000-0000-000000000001', {
+        id: '00000000-0000-0000-0000-000000000001',
+        email: 'admin@scribeops.test',
+        password_hash: '1234567890abcdef1234567890abcdef:89b233323de65987ec88dda102b6bd54e70c945b1c835e201ecf4ac7d627df53b00d6760857ea9b3a23ce1a38a319112f73fe85bca5a659049104445706903f7',
+        created_at: seedDate,
+      }],
+    ]), // id -> { id, email, password_hash, created_at }
+    account_details: new Map([
+      ['00000000-0000-0000-0000-000000000001', {
+        account_id: '00000000-0000-0000-0000-000000000001',
+        display_name: 'Admin User',
+        terms_accepted_at: seedDate,
+      }],
+    ]), // account_id -> { account_id, display_name, terms_accepted_at }
     paid_plan_notifications: new Map(), // account_id -> { account_id, requested_at }
-    workspaces: new Map(), // id -> { id, name, memory, memory_revision, memory_saved_at }
-    memberships: [], // { account_id, workspace_id, role }
+    workspaces: new Map([
+      ['00000000-0000-0000-0000-000000000002', {
+        id: '00000000-0000-0000-0000-000000000002',
+        name: 'ScribeOps Workspace',
+        memory: 'ScribeOps Operations Manual\n- Standard guidelines and templates',
+        memory_revision: 0,
+        memory_saved_at: null,
+      }],
+    ]), // id -> { id, name, memory, memory_revision, memory_saved_at }
+    memberships: [
+      {
+        account_id: '00000000-0000-0000-0000-000000000001',
+        workspace_id: '00000000-0000-0000-0000-000000000002',
+        role: 'owner',
+      },
+    ], // { account_id, workspace_id, role }
     sessions: new Map(), // token_hash -> { token_hash, account_id, expires_at }
-    documents: new Map(), // id -> { id, workspace_id, kind, title, content, status, revision, updated_at, archived_at }
+    documents: new Map([
+      ['00000000-0000-0000-0000-000000000003', {
+        id: '00000000-0000-0000-0000-000000000003',
+        workspace_id: '00000000-0000-0000-0000-000000000002',
+        kind: 'sop',
+        title: 'New Client Kickoff SOP',
+        content: '1. Goal and scope\nStandardize client onboarding kickoff within two business days.\n\n2. Steps\n- Confirm signed agreement.\n- Setup client profile in Business Memory.\n- Send kickoff invite.\n\n3. Review\nVerify dates and owners before approving.',
+        status: 'approved',
+        revision: 1,
+        updated_at: seedDate,
+        archived_at: null,
+      }],
+    ]), // id -> { id, workspace_id, kind, title, content, status, revision, updated_at, archived_at }
     paddle_workspace_billing: new Map(), // workspace_id -> row
     team_invites: new Map(), // token_hash -> { token_hash, workspace_id, email, role, expires_at, public_id }
     password_resets: new Map(), // token_hash -> { token_hash, account_id, expires_at }
@@ -33,7 +73,14 @@ export function createMockDb() {
     memory_profiles: new Map(), // id -> { id, workspace_id, label, notes, profile_type, context, revision }
     client_profile_logos: new Map(), // profile_id -> { profile_id, png }
     workspace_logos: new Map(), // workspace_id -> { workspace_id, png }
-    email_verifications: new Map(), // account_id -> { account_id, token_hash, expires_at, verified_at }
+    email_verifications: new Map([
+      ['00000000-0000-0000-0000-000000000001', {
+        account_id: '00000000-0000-0000-0000-000000000001',
+        token_hash: null,
+        expires_at: null,
+        verified_at: seedDate,
+      }],
+    ]), // account_id -> { account_id, token_hash, expires_at, verified_at }
     draft_reservations: new Map(), // id -> { id, workspace_id, kind, created_at, expires_at }
     document_guides: new Map(), // document_id -> { document_id, fields, step, revision }
     client_reports: new Map(), // document_id -> { document_id, payload, revision }
@@ -167,28 +214,33 @@ export function createMockDb() {
     }
 
     // Account registration & login
-    if (sql.startsWith('INSERT INTO accounts (id, email, password_hash)')) {
+    if (sql.startsWith('INSERT INTO accounts') || sql.startsWith('INSERT IGNORE INTO accounts')) {
       const [id, email, password_hash] = params;
-      if (findAccountByEmail(email)) throw dupError('Duplicate email');
-      tables.accounts.set(id, { id, email, password_hash, created_at: now });
-      return [{ affectedRows: 1 }, []];
-    }
-    if (sql.startsWith('INSERT INTO account_details (account_id, display_name)')) {
-      const [account_id, display_name] = params;
-      tables.account_details.set(account_id, { account_id, display_name, terms_accepted_at: now });
-      return [{ affectedRows: 1 }, []];
-    }
-    if (sql.startsWith('INSERT INTO workspaces (id, name, memory)')) {
-      const [id, name, memory] = params;
-      tables.workspaces.set(id, { id, name, memory, memory_revision: 0, memory_saved_at: null });
-      return [{ affectedRows: 1 }, []];
-    }
-    if (sql.startsWith('INSERT INTO memberships VALUES')) {
-      const [account_id, workspace_id, role] = params;
-      if (tables.memberships.some(m => m.account_id === account_id && m.workspace_id === workspace_id)) {
-        throw dupError('Duplicate membership');
+      if (!sql.includes('IGNORE') && findAccountByEmail(email)) throw dupError('Duplicate email');
+      if (!findAccountByEmail(email)) {
+        tables.accounts.set(id, { id, email, password_hash, created_at: now });
       }
-      tables.memberships.push({ account_id, workspace_id, role });
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.startsWith('INSERT INTO account_details') || sql.startsWith('INSERT IGNORE INTO account_details')) {
+      const [account_id, display_name] = params;
+      if (!tables.account_details.has(account_id)) {
+        tables.account_details.set(account_id, { account_id, display_name, terms_accepted_at: now });
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.startsWith('INSERT INTO workspaces') || sql.startsWith('INSERT IGNORE INTO workspaces')) {
+      const [id, name, memory] = params;
+      if (!tables.workspaces.has(id)) {
+        tables.workspaces.set(id, { id, name, memory, memory_revision: 0, memory_saved_at: null });
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.startsWith('INSERT INTO memberships') || sql.startsWith('INSERT IGNORE INTO memberships')) {
+      const [account_id, workspace_id, role] = params;
+      if (!tables.memberships.some(m => m.account_id === account_id && m.workspace_id === workspace_id)) {
+        tables.memberships.push({ account_id, workspace_id, role });
+      }
       return [{ affectedRows: 1 }, []];
     }
     if (sql.startsWith('SELECT id, password_hash FROM accounts WHERE email = ?')) {
@@ -223,6 +275,11 @@ export function createMockDb() {
       const ver = acc ? tables.email_verifications.get(acc.id) : null;
       return [acc && ver?.verified_at ? [{ id: acc.id }] : [], []];
     }
+    if (sql.startsWith('SELECT a.id, v.verified_at IS NOT NULL AS emailVerified FROM accounts a LEFT JOIN email_verifications v')) {
+      const acc = findAccountByEmail(params[0]);
+      const ver = acc ? tables.email_verifications.get(acc.id) : null;
+      return [acc ? [{ id: acc.id, emailVerified: ver?.verified_at ? 1 : 0 }] : [], []];
+    }
 
     // Account recovery & verification & privacy & export & deletion
     if (sql.startsWith('INSERT INTO password_resets VALUES')) {
@@ -243,9 +300,13 @@ export function createMockDb() {
       }
       return [{ affectedRows: count }, []];
     }
-    if (sql.startsWith('INSERT IGNORE INTO email_verifications')) {
-      if (!tables.email_verifications.has(params[0])) {
-        tables.email_verifications.set(params[0], { account_id: params[0], token_hash: null, expires_at: null, verified_at: null });
+    if (sql.startsWith('INSERT IGNORE INTO email_verifications') || sql.startsWith('INSERT INTO email_verifications')) {
+      const accountId = params[0];
+      const isVerified = sql.includes('verified_at') || sql.includes('UTC_TIMESTAMP');
+      if (!tables.email_verifications.has(accountId)) {
+        tables.email_verifications.set(accountId, { account_id: accountId, token_hash: null, expires_at: null, verified_at: isVerified ? now : null });
+      } else if (isVerified) {
+        tables.email_verifications.get(accountId).verified_at = now;
       }
       return [{ affectedRows: 1 }, []];
     }
@@ -493,7 +554,7 @@ export function createMockDb() {
       const isCount = sql.startsWith('SELECT COUNT(*)');
       const wid = params[0];
       let pIdx = 1;
-      const wantArchived = sql.includes('archived_at IS NOT NULL');
+      const wantArchived = sql.split('WHERE')[1]?.includes('archived_at IS NOT NULL') ?? false;
       let searchRegex = null;
       if (sql.includes("title LIKE ? ESCAPE '!'")) searchRegex = likeToRegex(params[pIdx++]);
       let kindFilter = null;
