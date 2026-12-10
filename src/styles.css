@@ -1669,3 +1669,81 @@ button.stepper-item:hover:not(:disabled) {
   flex-shrink: 0;
 }
 
+/* =========================================================================
+   SOP Cooking Flow & Executive Document Preview Styles
+   ========================================================================= */
+.cook-progress-container {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  padding: .75rem 1rem;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+
+.cook-progress-bar-bg {
+  width: 100%;
+  height: .5rem;
+  border-radius: 9999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.cook-progress-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--accent) 0%, #10b981 100%);
+  transition: width 350ms cubic-bezier(0.2, 0.0, 0, 1.0);
+}
+
+.quick-tap-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.quick-tap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .35rem .65rem;
+  border-radius: .5rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 180ms ease;
+  min-height: 2rem;
+}
+
+.quick-tap-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.quick-tap-chip--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.document-rendered-view {
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+.doc-section-heading {
+  scroll-margin-top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cook-progress-bar-fill {
+    transition: none;
+  }
+}
+
+

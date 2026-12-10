@@ -21,6 +21,7 @@ import WorkspaceWelcome from './WorkspaceWelcome';
 import { WorkspaceShell } from './WorkspaceShell';
 import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
+import DocumentPreviewRenderer from './DocumentPreviewRenderer';
 
 import { BarChart3, CheckSquare, FileText, FileType, GraduationCap, ShieldCheck } from 'lucide-react';
 
@@ -166,40 +167,8 @@ const sampleSopText = [
   '- Verify dates, owner names, and access links are accurate before approving.',
 ].join('\n');
 
-function FormattedDocumentPreview({ content }: { content: string }) {
-  if (!content.trim()) {
-    return <p className="muted">No document text yet. Switch to Edit text or use the guide to draft your first version.</p>;
-  }
-  const blocks = content.split(/\n{2,}/);
-  return <>
-    {blocks.map((block, index) => {
-      const lines = block.split('\n').map(line => line.trimEnd()).filter(Boolean);
-      if (lines.length === 0) return null;
-      if (lines.length === 1) {
-        const line = lines[0];
-        if (line.startsWith('## ')) return <h4 key={index}>{line.slice(3)}</h4>;
-        if (line.startsWith('# ')) return <h3 key={index}>{line.slice(2)}</h3>;
-        if (/^\d+\.\s+\S/.test(line) && line.length < 90) return <h3 key={index}>{line}</h3>;
-      }
-      if (lines.every(line => /^[-*•]\s+/.test(line))) {
-        return <ul key={index}>{lines.map((line, i) => <li key={i}>{line.replace(/^[-*•]\s+/, '')}</li>)}</ul>;
-      }
-      if (lines.every(line => /^\d+[.)]\s+/.test(line))) {
-        return <ol key={index}>{lines.map((line, i) => <li key={i}>{line.replace(/^\d+[.)]\s+/, '')}</li>)}</ol>;
-      }
-      const first = lines[0];
-      const hasHeading = first.startsWith('# ') || first.startsWith('## ') || (/^\d+\.\s+\S/.test(first) && first.length < 90);
-      const rest = hasHeading ? lines.slice(1) : lines;
-      return <div key={index} className="grid gap-1">
-        {hasHeading && (first.startsWith('## ') ? <h4>{first.slice(3)}</h4> : <h3>{first.replace(/^#\s+/, '')}</h3>)}
-        {rest.length > 0 && (rest.every(line => /^[-*•]\s+/.test(line))
-          ? <ul>{rest.map((line, i) => <li key={i}>{line.replace(/^[-*•]\s+/, '')}</li>)}</ul>
-          : rest.every(line => /^\d+[.)]\s+/.test(line))
-            ? <ol>{rest.map((line, i) => <li key={i}>{line.replace(/^\d+[.)]\s+/, '')}</li>)}</ol>
-            : rest.map((line, i) => <p key={i}>{line}</p>))}
-      </div>;
-    })}
-  </>;
+function FormattedDocumentPreview({ content, onEditClick }: { content: string; onEditClick?: () => void }) {
+  return <DocumentPreviewRenderer content={content} onEditClick={onEditClick} />;
 }
 
 export default function Workspace() {
@@ -1207,8 +1176,8 @@ export default function Workspace() {
               <span>{draft.status === 'approved' ? 'Select Start a new draft to make changes.' : 'You can save a draft anytime to keep a revision.'}</span>
             </span>
           </label>
-        </> : <div className="editor-preview-pane" role="region" aria-label="Formatted document preview">
-          <FormattedDocumentPreview content={draft.content} />
+        </> : <div className="editor-preview-pane p-0 border-0 bg-transparent" role="region" aria-label="Formatted document preview">
+          <FormattedDocumentPreview content={draft.content} onEditClick={() => setEditorMode('edit')} />
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           {canEdit && !draft.archived && draft.status === 'approved' && <Button type="submit" disabled={pending || syncing || !online}>Start a new draft</Button>}

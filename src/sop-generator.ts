@@ -237,6 +237,16 @@ export function synthesizeDocument({
   roles = '',
   experience = '',
   targetAudience = '',
+  purpose: customPurpose = '',
+  scope: customScope = '',
+  prerequisites: customPrereqs = '',
+  resources: customResources = '',
+  procedure: customProcedure = '',
+  decisions: customDecisions = '',
+  exceptions: customExceptions = '',
+  quality: customQuality = '',
+  governance: customGovernance = '',
+  approval: customApproval = '',
   customInstructions = '',
 }: {
   kind: string;
@@ -245,6 +255,16 @@ export function synthesizeDocument({
   roles?: string;
   experience?: string;
   targetAudience?: string;
+  purpose?: string;
+  scope?: string;
+  prerequisites?: string;
+  resources?: string;
+  procedure?: string;
+  decisions?: string;
+  exceptions?: string;
+  quality?: string;
+  governance?: string;
+  approval?: string;
   customInstructions?: string;
 }): GeneratedSopResult {
   const cleanSubject = subject.trim() || 'Standard Operating Procedure';
@@ -262,35 +282,35 @@ export function synthesizeDocument({
     cleanSubject.toLowerCase().includes(p.title.toLowerCase())
   );
 
-  const purpose = (matchedPreset?.purpose ??
-    `Establish a rigorous, standardized operational workflow for ${cleanSubject}, ensuring predictable quality, adherence to compliance standards, and systematic error reduction across the ${cleanDept} department.`) + extraGuidance;
+  const purpose = customPurpose.trim() || ((matchedPreset?.purpose ??
+    `Establish a rigorous, standardized operational workflow for ${cleanSubject}, ensuring predictable quality, adherence to compliance standards, and systematic error reduction across the ${cleanDept} department.`) + extraGuidance);
 
-  const scope = matchedPreset?.scope ??
-    `Applies to all activities associated with ${cleanSubject} within ${cleanDept}. Governs standard operational cycles and baseline quality expectations. Excludes unauthorized manual overrides.`;
+  const scope = customScope.trim() || (matchedPreset?.scope ??
+    `Applies to all activities associated with ${cleanSubject} within ${cleanDept}. Governs standard operational cycles and baseline quality expectations. Excludes unauthorized manual overrides.`);
 
-  const prerequisites = matchedPreset?.prerequisites ??
-    `1. Verified user credentials and system authorization within corporate identity management.\n2. Standard workstations configured with required productivity and security software.\n3. Documented inputs, ticket requests, or customer specifications ready for processing.`;
+  const prerequisites = customPrereqs.trim() || (matchedPreset?.prerequisites ??
+    `1. Verified user credentials and system authorization within corporate identity management.\n2. Standard workstations configured with required productivity and security software.\n3. Documented inputs, ticket requests, or customer specifications ready for processing.`);
 
-  const resources = matchedPreset?.resources ??
-    `ScribeOps Documentation Portal, Departmental Workflow Board, Issue Tracker, and standard operating templates.`;
+  const resources = customResources.trim() || (matchedPreset?.resources ??
+    `ScribeOps Documentation Portal, Departmental Workflow Board, Issue Tracker, and standard operating templates.`);
 
-  const procedure = matchedPreset?.procedure ??
-    `1. Intake & Verification: Review input requirements and verify all required documentation is present before initiating work.\n2. Execution Phase: Perform step-by-step tasks strictly adhering to documented specifications and safety protocols.\n3. In-Line Verification: Inspect preliminary work outputs against defined quality rubrics.\n4. Logging & Documentation: Record action logs, timestamps, and work item IDs in the central audit tracking register.\n5. Handoff & Closure: Notify downstream stakeholders and mark the workflow item as complete.`;
+  const procedure = customProcedure.trim() || (matchedPreset?.procedure ??
+    `1. Intake & Verification: Review input requirements and verify all required documentation is present before initiating work.\n2. Execution Phase: Perform step-by-step tasks strictly adhering to documented specifications and safety protocols.\n3. In-Line Verification: Inspect preliminary work outputs against defined quality rubrics.\n4. Logging & Documentation: Record action logs, timestamps, and work item IDs in the central audit tracking register.\n5. Handoff & Closure: Notify downstream stakeholders and mark the workflow item as complete.`);
 
-  const decisions = matchedPreset?.decisions ??
-    `If input data is ambiguous or contradictory, pause execution and consult the Process Lead rather than making discretionary assumptions.`;
+  const decisions = customDecisions.trim() || (matchedPreset?.decisions ??
+    `If input data is ambiguous or contradictory, pause execution and consult the Process Lead rather than making discretionary assumptions.`);
 
-  const exceptions = matchedPreset?.exceptions ??
-    `In the event of critical system failures, data discrepancies, or security alerts, immediately halt operations, notify the designated Incident Lead, and log an incident ticket within 30 minutes.`;
+  const exceptions = customExceptions.trim() || (matchedPreset?.exceptions ??
+    `In the event of critical system failures, data discrepancies, or security alerts, immediately halt operations, notify the designated Incident Lead, and log an incident ticket within 30 minutes.`);
 
-  const quality = matchedPreset?.quality ??
-    `Verify 100% of checklist items before final sign-off. Ensure zero unhandled discrepancies and complete audit trail attachment.`;
+  const quality = customQuality.trim() || (matchedPreset?.quality ??
+    `Verify 100% of checklist items before final sign-off. Ensure zero unhandled discrepancies and complete audit trail attachment.`);
 
-  const governance = matchedPreset?.governance ??
-    `Mandatory compliance with corporate data integrity policies, ISO 9001 quality management guidelines, and regional regulatory mandates.`;
+  const governance = customGovernance.trim() || (matchedPreset?.governance ??
+    `Mandatory compliance with corporate data integrity policies, ISO 9001 quality management guidelines, and regional regulatory mandates.`);
 
-  const approval = matchedPreset?.approval ??
-    `Formal review and authorization by ${cleanDept} Team Lead or Operations Director prior to archiving or client delivery.`;
+  const approval = customApproval.trim() || (matchedPreset?.approval ??
+    `Formal review and authorization by ${cleanDept} Team Lead or Operations Director prior to archiving or client delivery.`);
 
   const fields: Record<string, string> = {
     subject: cleanSubject,

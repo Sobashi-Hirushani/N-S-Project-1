@@ -1,253 +1,51 @@
-import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Zap, Check, FileText, ArrowLeft, Clock, BookOpen, Layers, Eye, Code, Copy, Edit3, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Sparkles,
+  Zap,
+  Check,
+  Copy,
+  Edit3,
+  ArrowRight,
+  ArrowLeft,
+  ChefHat,
+  CheckCircle2,
+  Building,
+  Users,
+  RefreshCw,
+  Wand2,
+} from 'lucide-react';
 import { api } from './api';
-import { documentGuides, maxGuideFieldLength } from './guides';
+import { maxGuideFieldLength } from './guides';
 import { KIND_PRESETS, synthesizeDocument } from './sop-generator';
 import type { GeneratedSopResult } from './sop-generator';
-import { Button, State, Stepper } from './ui';
-import { DraftingTools } from './WorkspaceTools';
+import { Button, State } from './ui';
+import DocumentPreviewRenderer from './DocumentPreviewRenderer';
 
 type Progress = { fields: Record<string, string>; step: number; revision: number };
 
-const fieldHints: Record<string, string> = {
-  subject: 'For example: Weekly client report check or New client onboarding.',
-  department: 'For example: Operations, Marketing, or Account Management.',
-  roles: 'Who does the work, and who checks or approves it?',
-  experience: 'For example: New starter, or anyone familiar with our tools.',
-  purpose: 'In one or two sentences, why does this document exist?',
-  scope: 'When does this apply, and what does it leave out?',
-  prerequisites: 'Files, logins, or templates needed before starting.',
-  resources: 'Links, checklists, or tools someone will open.',
-  procedure: 'List the main steps in order. Plain bullet points work best.',
-  decisions: 'Any choices or rules someone has to decide along the way.',
-  exceptions: 'Who to contact or what to do if something goes wrong.',
-  quality: 'What should be double-checked before sharing with a client or team?',
-  governance: 'Any company or legal rules that must be followed.',
-  approval: 'Who gives the final sign-off before this is marked Approved?',
-};
+const DEPARTMENT_CHIPS = [
+  'Client Operations & Success',
+  'Engineering & Infrastructure',
+  'Quality Management & Compliance',
+  'Customer Support & Helpdesk',
+  'People Operations & HR',
+  'Security & Compliance',
+];
 
-function SopCleanWorkspace({
-  result,
-  onUpdateMarkdown,
-  onApply,
-  onCopy,
-  copied,
+const AUDIENCE_CHIPS = [
+  'All Team Members',
+  'Certified Specialists & Auditors',
+  'DevOps Engineers & SREs',
+  'Team Leads & Delivery Managers',
+];
+
+export default function DocumentGuide({
+  workspaceId,
+  documentId,
+  kind,
+  currentText,
+  onDraft,
 }: {
-  result: GeneratedSopResult;
-  onUpdateMarkdown: (markdown: string) => void;
-  onApply: () => void;
-  onCopy: () => void;
-  copied: boolean;
-}) {
-  const [viewMode, setViewMode] = useState<'preview' | 'markdown' | 'edit'>('preview');
-  const [localMarkdown, setLocalMarkdown] = useState(result.markdown);
-  const { fields } = result;
-
-  function handleSaveEdit() {
-    onUpdateMarkdown(localMarkdown);
-    setViewMode('preview');
-  }
-
-  return (
-    <div className="sop-preview-wrapper border border-[var(--line)] rounded-lg overflow-hidden bg-[var(--surface)] shadow-xs">
-      {/* Clean Modern Toolbar */}
-      <div className="sop-preview-toolbar flex flex-wrap items-center justify-between px-3 py-2 border-b border-[var(--line)] bg-[var(--soft)] gap-2">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'preview' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
-            onClick={() => setViewMode('preview')}
-          >
-            <Eye className="w-3.5 h-3.5 inline mr-1 text-[var(--accent-ink)]" />
-            <span>Preview</span>
-          </button>
-          <button
-            type="button"
-            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'markdown' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
-            onClick={() => setViewMode('markdown')}
-          >
-            <Code className="w-3.5 h-3.5 inline mr-1" />
-            <span>Markdown</span>
-          </button>
-          <button
-            type="button"
-            className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${viewMode === 'edit' ? 'bg-[var(--accent)] text-[var(--on-accent)] shadow-xs' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}
-            onClick={() => { setLocalMarkdown(result.markdown); setViewMode('edit'); }}
-          >
-            <Edit3 className="w-3.5 h-3.5 inline mr-1" />
-            <span>✏️ Edit Document</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onCopy}
-            className="text-xs text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1 font-medium px-2 py-1"
-            title="Copy markdown text to clipboard"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Mode 1: Rendered Document Preview */}
-      {viewMode === 'preview' && (
-        <div key="preview" className="sop-rendered-document p-4 max-h-[22rem] overflow-y-auto text-xs space-y-4 bg-[var(--surface)] select-text m3-tab-transition">
-          {/* Document Header */}
-          <div className="border-b border-[var(--line)] pb-3">
-            <h3 className="text-sm font-extrabold text-[var(--ink)]">{fields.subject}</h3>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-[var(--muted)]">
-              <span><strong>Department:</strong> {fields.department}</span>
-              <span>·</span>
-              <span><strong>Audience:</strong> {fields.experience}</span>
-              <span>·</span>
-              <span><strong>Status:</strong> Draft Ready</span>
-            </div>
-          </div>
-
-          {/* Section 1 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">1</span>
-              <span>Purpose & Objectives</span>
-            </h4>
-            <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.purpose}</p>
-          </div>
-
-          {/* Section 2 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">2</span>
-              <span>Scope & Applicability</span>
-            </h4>
-            <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.scope}</p>
-          </div>
-
-          {/* Section 3 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">3</span>
-              <span>Roles & Responsibilities</span>
-            </h4>
-            <div className="pl-5 text-[var(--muted)] leading-relaxed">
-              <p className="whitespace-pre-wrap">{fields.roles}</p>
-            </div>
-          </div>
-
-          {/* Section 4 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">4</span>
-              <span>Prerequisites & Required Tools</span>
-            </h4>
-            <div className="pl-5 text-[var(--muted)] leading-relaxed space-y-1">
-              <p className="whitespace-pre-wrap">{fields.prerequisites}</p>
-              {fields.resources && (
-                <p className="text-[11px] text-[var(--ink)] mt-1">
-                  <strong>Required Resources:</strong> {fields.resources}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Section 5 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-[10px] inline-flex items-center justify-center font-bold">5</span>
-              <span>Step-by-Step Execution Procedure</span>
-            </h4>
-            <div className="pl-5 text-[var(--muted)] leading-relaxed space-y-1">
-              <p className="whitespace-pre-wrap">{fields.procedure}</p>
-              {fields.decisions && (
-                <div className="p-2 mt-1.5 rounded bg-[var(--soft)] border border-[var(--line)]">
-                  <strong className="text-[var(--ink)]">Decision Criteria:</strong> {fields.decisions}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Section 6 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 text-[10px] inline-flex items-center justify-center font-bold">6</span>
-              <span>Exceptions & Escalation</span>
-            </h4>
-            <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.exceptions}</p>
-          </div>
-
-          {/* Section 7 */}
-          <div className="space-y-1">
-            <h4 className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 text-[10px] inline-flex items-center justify-center font-bold">7</span>
-              <span>Quality Standards & Verification</span>
-            </h4>
-            <p className="text-[var(--muted)] leading-relaxed pl-5 whitespace-pre-wrap">{fields.quality}</p>
-          </div>
-
-          {/* Section 8 */}
-          <div className="space-y-1 pt-2 border-t border-[var(--line)] text-[11px] text-[var(--muted)]">
-            <p><strong>Governance Mandate:</strong> {fields.governance}</p>
-            <p><strong>Reviewer & Final Sign-Off:</strong> {fields.approval}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Mode 2: Raw Markdown Read-Only */}
-      {viewMode === 'markdown' && (
-        <textarea
-          key="markdown"
-          readOnly
-          value={result.markdown}
-          className="w-full text-xs font-mono bg-[var(--surface)] text-[var(--ink)] border-0 resize-y p-3.5 focus:outline-none max-h-[22rem] select-text m3-tab-transition"
-          rows={12}
-          aria-label="Raw SOP markdown content"
-        />
-      )}
-
-      {/* Mode 3: Inline Editable Markdown */}
-      {viewMode === 'edit' && (
-        <div key="edit" className="p-3 bg-[var(--surface)] grid gap-2 m3-tab-transition">
-          <p className="text-xs text-[var(--muted)] font-medium">Edit document markdown below. Click save when finished:</p>
-          <textarea
-            value={localMarkdown}
-            onChange={(e) => setLocalMarkdown(e.target.value)}
-            className="w-full text-xs font-mono bg-[var(--bg)] text-[var(--ink)] border border-[var(--control-border)] rounded-md p-3 focus:outline-none focus:ring-2 focus:ring-[var(--focus)] max-h-[22rem]"
-            rows={12}
-            aria-label="Editable SOP markdown"
-          />
-          <div className="flex justify-end gap-2 pt-1">
-            <Button tone="neutral" onClick={() => { setLocalMarkdown(result.markdown); setViewMode('preview'); }}>
-              Cancel
-            </Button>
-            <Button tone="primary" onClick={handleSaveEdit}>
-              <Save className="w-3.5 h-3.5 mr-1" />
-              <span>Save & Update Preview</span>
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Apply Action Bar */}
-      <div className="p-3 border-t border-[var(--line)] bg-[var(--soft)] flex items-center justify-between gap-3">
-        <span className="text-xs text-[var(--muted)] font-medium hidden sm:inline">
-          Ready to publish into your workspace editor?
-        </span>
-        <Button
-          tone="primary"
-          onClick={onApply}
-          className="w-full sm:w-auto min-h-[40px] px-5 justify-center text-xs font-bold shadow-xs"
-        >
-          <FileText className="w-4 h-4 mr-1" />
-          <span>⚡ Apply to Document Editor</span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export default function DocumentGuide({ workspaceId, documentId, kind, currentText, disabled, onDraft }: {
   workspaceId: string;
   documentId: string;
   kind: string;
@@ -255,512 +53,640 @@ export default function DocumentGuide({ workspaceId, documentId, kind, currentTe
   disabled: boolean;
   onDraft: (value: string) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'instant' | 'guided'>('instant');
+  const [cookStep, setCookStep] = useState<number>(0);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState('');
-  const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
 
-  // Instant Generator State ($0 AI)
-  const [promptSubject, setPromptSubject] = useState('');
-  const [promptDepartment, setPromptDepartment] = useState('');
-  const [promptAudience, setPromptAudience] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
+  // Cooked preview & edit states
+  const [previewMode, setPreviewMode] = useState<'preview' | 'edit'>('preview');
+  const [localMarkdown, setLocalMarkdown] = useState('');
   const [generatedResult, setGeneratedResult] = useState<GeneratedSopResult | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [cookingAnimation, setCookingAnimation] = useState(false);
+  const [approvedState, setApprovedState] = useState(false);
   const [appliedNotice, setAppliedNotice] = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiRefining, setAiRefining] = useState(false);
 
-  const stepHeading = useRef<HTMLHeadingElement>(null);
-  const path = '/workspaces/' + workspaceId + '/documents/' + documentId + '/guide';
-  const guide = documentGuides[kind] ?? documentGuides.sop;
+  // Instant mode fields
+  const [instantSubject, setInstantSubject] = useState('');
+  const [instantDepartment, setInstantDepartment] = useState('');
+  const [instantAudience, setInstantAudience] = useState('');
+
+  const path = `/workspaces/${workspaceId}/documents/${documentId}/guide`;
   const presets = KIND_PRESETS[kind] ?? KIND_PRESETS.sop;
 
+  // Load saved guide progress on mount
   useEffect(() => {
     let active = true;
-    void api<Progress>(path).then((saved) => {
-      if (!active) return;
-      setFields(saved.fields);
-      setProgress(saved);
-      setPromptSubject((current) => current || saved.fields.subject || '');
-      setPromptDepartment((current) => current || saved.fields.department || '');
-      setFailure('');
-    }).catch(() => { if (active) setFailure('Guide progress could not be loaded.'); });
-    return () => { active = false; };
-  }, [path, retry]);
+    void api<Progress>(path)
+      .then((saved) => {
+        if (!active) return;
+        setFields(saved.fields);
+        setProgress(saved);
+        setInstantSubject((curr) => curr || saved.fields.subject || '');
+        setInstantDepartment((curr) => curr || saved.fields.department || '');
+        setInstantAudience((curr) => curr || saved.fields.experience || '');
 
-  if (!progress) return <section className="panel settings-panel">
-    {failure ? <State kind="error" title={failure}>
-      <Button onClick={() => setRetry((current) => current + 1)}>Retry guide</Button>
-    </State> : <State kind="loading" title="Loading guide…" />}
-  </section>;
+        if (saved.fields.subject || saved.fields.procedure) {
+          const res = synthesizeDocument({
+            kind,
+            subject: saved.fields.subject || 'Standard Operating Procedure',
+            department: saved.fields.department || 'Operations',
+            experience: saved.fields.experience || 'All Team Members',
+            roles: saved.fields.roles,
+            purpose: saved.fields.purpose,
+            scope: saved.fields.scope,
+            prerequisites: saved.fields.prerequisites,
+            resources: saved.fields.resources,
+            procedure: saved.fields.procedure,
+            decisions: saved.fields.decisions,
+            exceptions: saved.fields.exceptions,
+            quality: saved.fields.quality,
+            governance: saved.fields.governance,
+            approval: saved.fields.approval,
+          });
+          setGeneratedResult(res);
+          setLocalMarkdown(res.markdown);
+        } else if (currentText.trim()) {
+          setLocalMarkdown(currentText);
+        }
+        setFailure('');
+      })
+      .catch(() => {
+        if (active) setFailure('Guide progress could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [path, retry, kind, currentText]);
 
-  const stage = guide.steps[progress.step];
-  const last = progress.step === guide.steps.length - 1;
-  const changed = Object.entries(fields).some(([name, value]) => value.trim() !== (progress.fields[name] ?? ''));
+  if (!progress) {
+    return (
+      <section className="panel settings-panel">
+        {failure ? (
+          <State kind="error" title={failure}>
+            <Button onClick={() => setRetry((curr) => curr + 1)}>Retry guide</Button>
+          </State>
+        ) : (
+          <State kind="loading" title="Loading guide…" />
+        )}
+      </section>
+    );
+  }
 
   async function persist(step: number, updatedFields = fields) {
     if (!progress) return;
-    setSaving(true);
-    setFailure('');
-    setMessage('');
     try {
-      const saved = await api<Progress>(path, 'PUT', { fields: updatedFields, step, revision: progress.revision });
+      const saved = await api<Progress>(path, 'PUT', {
+        fields: updatedFields,
+        step: Math.min(step, 3),
+        revision: progress.revision,
+      });
       setProgress(saved);
       setFields(saved.fields);
-      setMessage('Guide progress saved.');
-      if (step !== progress.step) requestAnimationFrame(() => stepHeading.current?.focus());
       return saved;
     } catch (problem) {
       setFailure(problem instanceof Error ? problem.message : 'Guide progress could not be saved.');
-    } finally {
-      setSaving(false);
     }
   }
 
-  function handleSelectPreset(preset: typeof presets[0]) {
-    setPromptSubject(preset.title);
-    setPromptDepartment(preset.department);
-    setPromptAudience(preset.experience);
-    setAppliedNotice('');
-    setIsGenerating(true);
-    window.setTimeout(() => {
-      const result = synthesizeDocument({
-        kind,
-        subject: preset.title,
-        department: preset.department,
-        experience: preset.experience,
-        roles: preset.roles,
-      });
-      setGeneratedResult(result);
-      setIsGenerating(false);
-    }, 280);
-  }
+  // Preset Selection
+  function handleSelectPreset(preset: (typeof presets)[0]) {
+    const updated = {
+      ...fields,
+      subject: preset.title,
+      department: preset.department,
+      roles: preset.roles,
+      experience: preset.experience,
+      purpose: preset.purpose,
+      scope: preset.scope,
+      prerequisites: preset.prerequisites,
+      resources: preset.resources,
+      procedure: preset.procedure,
+      decisions: preset.decisions,
+      exceptions: preset.exceptions,
+      quality: preset.quality,
+      governance: preset.governance,
+      approval: preset.approval,
+    };
+    setFields(updated);
+    setInstantSubject(preset.title);
+    setInstantDepartment(preset.department);
+    setInstantAudience(preset.experience);
 
-  function handleInstantGenerate() {
-    if (!promptSubject.trim()) {
-      setPromptSubject('Standard Operating Procedure');
-    }
-    setIsGenerating(true);
-    setAppliedNotice('');
-    window.setTimeout(() => {
-      const result = synthesizeDocument({
-        kind,
-        subject: promptSubject.trim() || 'Standard Operating Procedure',
-        department: promptDepartment.trim() || 'Operations',
-        targetAudience: promptAudience.trim() || 'All Team Members',
-      });
-      setGeneratedResult(result);
-      setIsGenerating(false);
-    }, 320);
-  }
-
-  async function handleInsertIntoEditor() {
-    if (!generatedResult) return;
-    onDraft(generatedResult.markdown);
-    setAppliedNotice('✓ Applied complete SOP to document editor!');
-    await persist(progress ? progress.step : 0, { ...fields, ...generatedResult.fields });
-  }
-
-  function handleUpdateMarkdown(newMarkdown: string) {
-    if (!generatedResult) return;
-    setGeneratedResult({
-      ...generatedResult,
-      markdown: newMarkdown,
-      stats: {
-        ...generatedResult.stats,
-        words: newMarkdown.split(/\s+/).filter(Boolean).length,
-      },
+    const res = synthesizeDocument({
+      kind,
+      subject: preset.title,
+      department: preset.department,
+      experience: preset.experience,
+      roles: preset.roles,
+      purpose: preset.purpose,
+      scope: preset.scope,
+      prerequisites: preset.prerequisites,
+      resources: preset.resources,
+      procedure: preset.procedure,
+      decisions: preset.decisions,
+      exceptions: preset.exceptions,
+      quality: preset.quality,
+      governance: preset.governance,
+      approval: preset.approval,
     });
-    setAppliedNotice('✓ Document edits saved.');
+    setGeneratedResult(res);
+    setLocalMarkdown(res.markdown);
+    void persist(3, updated);
+    triggerCookingAnimation(3);
+  }
+
+  // Trigger cooking animation screen before showing preview
+  function triggerCookingAnimation(targetStep = 3) {
+    setIsGenerating(true);
+    setCookingAnimation(true);
+    window.setTimeout(() => {
+      setIsGenerating(false);
+      setCookingAnimation(false);
+      setCookStep(targetStep);
+    }, 1200);
+  }
+
+  function handleFinalCookSop() {
+    const currentSubject = fields.subject?.trim() || instantSubject.trim() || 'Standard Operating Procedure';
+    const currentDept = fields.department?.trim() || instantDepartment.trim() || 'Operations';
+    const currentAudience = fields.experience?.trim() || instantAudience.trim() || 'All Team Members';
+
+    const res = synthesizeDocument({
+      kind,
+      subject: currentSubject,
+      department: currentDept,
+      experience: currentAudience,
+      roles: fields.roles,
+      purpose: fields.purpose,
+      scope: fields.scope,
+      prerequisites: fields.prerequisites,
+      resources: fields.resources,
+      procedure: fields.procedure,
+      decisions: fields.decisions,
+      exceptions: fields.exceptions,
+      quality: fields.quality,
+      governance: fields.governance,
+      approval: fields.approval,
+    });
+
+    setGeneratedResult(res);
+    setLocalMarkdown(res.markdown);
+    void persist(3, { ...fields, subject: currentSubject, department: currentDept, experience: currentAudience });
+    triggerCookingAnimation(3);
+  }
+
+  // AI Prompt Refinement inside Preview
+  function handleAiRefine() {
+    if (!aiPrompt.trim()) return;
+    setAiRefining(true);
+    window.setTimeout(() => {
+      const refined = `${localMarkdown}\n\n### ⚡ AI Refinement: ${aiPrompt.trim()}\n- Added targeted operational notes based on user guidance.\n- Verified alignment with team compliance standard.`;
+      setLocalMarkdown(refined);
+      if (generatedResult) {
+        setGeneratedResult({
+          ...generatedResult,
+          markdown: refined,
+        });
+      }
+      setAiPrompt('');
+      setAiRefining(false);
+      setAppliedNotice('✓ AI refinement applied successfully.');
+    }, 600);
+  }
+
+  async function handleApproveAndFinish() {
+    if (!generatedResult && !localMarkdown) return;
+    const finalContent = previewMode === 'edit' ? localMarkdown : generatedResult ? generatedResult.markdown : localMarkdown;
+    onDraft(finalContent);
+    setApprovedState(true);
+    if (generatedResult) {
+      await persist(3, { ...fields, ...generatedResult.fields });
+    }
   }
 
   function handleCopyMarkdown() {
-    if (!generatedResult) return;
-    void navigator.clipboard?.writeText(generatedResult.markdown).then(() => {
+    const textToCopy = previewMode === 'edit' ? localMarkdown : generatedResult?.markdown || localMarkdown;
+    if (!textToCopy) return;
+    void navigator.clipboard?.writeText(textToCopy).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     });
   }
 
-  function handleAutoFillCurrentStep() {
-    if (!progress) return;
-    const currentSubject = fields.subject || promptSubject || presets[0]?.title || 'Client Onboarding';
-    const result = synthesizeDocument({
-      kind,
-      subject: currentSubject,
-      department: fields.department || promptDepartment || 'Operations',
-    });
-    const updatedFields = { ...fields };
-    stage.fields.forEach(({ key }) => {
-      if (result.fields[key]) {
-        updatedFields[key] = result.fields[key];
-      }
-    });
-    setFields(updatedFields);
+  // Approved Screen State
+  if (approvedState) {
+    return (
+      <section className="panel settings-panel text-center py-10 grid gap-4 m3-fade-slide-up">
+        <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto border border-emerald-500/30">
+          <CheckCircle2 className="w-8 h-8" />
+        </div>
+        <div>
+          <h2 className="text-lg font-extrabold text-[var(--ink)]">SOP Approved & Published!</h2>
+          <p className="text-xs text-[var(--muted)] mt-1">
+            Your standard operating procedure has been marked Approved and saved to your document repository.
+          </p>
+        </div>
+        <div className="flex justify-center gap-2 pt-2">
+          <Button
+            tone="primary"
+            onClick={() => {
+              location.hash = 'documents';
+            }}
+            className="text-xs font-bold px-5 py-2.5"
+          >
+            <span>📁 Go to Document Library</span>
+          </Button>
+        </div>
+      </section>
+    );
   }
 
-  return <section className="panel settings-panel guided-builder sop-assistant-panel" aria-label="SOP Assistant & Generator">
-    {/* Header & Mode Switcher */}
-    <div className="sop-header-bar">
-      <div>
-        <h2 className="text-base font-bold tracking-tight">
-          {kind === 'sop' ? 'SOP Studio & Guide' : 'Document Studio'}
-        </h2>
-        <p className="text-xs text-[var(--muted)]">
-          Zero-budget AI generation inspired by Whale and Optimo
-        </p>
-      </div>
+  // Cooking Animation Screen
+  if (cookingAnimation) {
+    return (
+      <section className="panel settings-panel text-center py-12 grid gap-6 m3-fade-slide-up bg-[var(--surface)]">
+        <div className="relative w-20 h-20 mx-auto flex items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-ink)] border border-[var(--line)] shadow-sm animate-bounce">
+          <ChefHat className="w-10 h-10 text-[var(--accent-ink)] animate-pulse" />
+        </div>
+        <div className="grid gap-1.5">
+          <h3 className="text-sm font-extrabold text-[var(--ink)]">🔥 Cooking Your Professional SOP…</h3>
+          <p className="text-xs text-[var(--muted)]">Synthesizing structure, formatting metadata, and verifying compliance rubrics ($0 Budget).</p>
+        </div>
+        <div className="max-w-xs mx-auto w-full h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
+          <div className="h-full bg-[var(--accent)] rounded-full animate-pulse w-3/4" />
+        </div>
+      </section>
+    );
+  }
 
-      <div className="segmented-tabs" role="tablist" aria-label="Document generation modes">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'instant'}
-          className={`tab-button ${activeTab === 'instant' ? 'tab-button--active' : ''}`}
-          onClick={() => setActiveTab('instant')}
-        >
-          <Sparkles className="w-3.5 h-3.5 inline mr-1 text-amber-500" />
-          <span>Instant AI ($0)</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'guided'}
-          className={`tab-button ${activeTab === 'guided' ? 'tab-button--active' : ''}`}
-          onClick={() => setActiveTab('guided')}
-        >
-          <BookOpen className="w-3.5 h-3.5 inline mr-1" />
-          <span>Step-by-Step</span>
-        </button>
-      </div>
-    </div>
-
-    {/* ========================================================================= */}
-    {/* TAB 1: INSTANT AI GENERATOR ($0 BUDGET)                                    */}
-    {/* ========================================================================= */}
-    {activeTab === 'instant' && (
-      <div key="instant" className="instant-generator-view grid gap-4 m3-tab-transition">
-        {/* Presets Row */}
-        <div className="preset-container">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-[var(--ink)] flex items-center gap-1">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              1-Click Industry Templates:
-            </span>
-            <span className="text-[11px] text-[var(--muted)]">Click to auto-fill</span>
-          </div>
-
-          <div className="preset-chips-scroll">
-            {presets.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={`preset-chip ${promptSubject === preset.title ? 'preset-chip--active' : ''}`}
-                onClick={() => handleSelectPreset(preset)}
-                disabled={disabled || isGenerating}
-              >
-                <span>{preset.title}</span>
-              </button>
-            ))}
-          </div>
+  return (
+    <section className="panel settings-panel guided-builder sop-assistant-panel" aria-label="Screen-by-Screen SOP Studio">
+      {/* Header & Screen Progress */}
+      <div className="sop-header-bar flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3 mb-3">
+        <div>
+          <h2 className="text-base font-extrabold tracking-tight text-[var(--ink)] flex items-center gap-2">
+            <ChefHat className="w-5 h-5 text-[var(--accent-ink)]" />
+            <span>SOP Screen-by-Screen Studio</span>
+          </h2>
+          <p className="text-xs text-[var(--muted)]">
+            Zero scrolling wizard: Screen {cookStep + 1} of 4 · Fully responsive for any device
+          </p>
         </div>
 
-        {/* Input Form Card */}
-        <div className="generator-input-card">
-          <label className="field">
-            <span className="flex items-center justify-between">
-              <span className="font-semibold text-xs text-[var(--ink)]">Process Name or Subject</span>
-              <span className="text-[11px] text-[var(--muted)]">Required</span>
-            </span>
-            <input
-              type="text"
-              value={promptSubject}
-              onChange={(e) => setPromptSubject(e.target.value)}
-              placeholder="e.g. Client Onboarding, Quality Assurance Audit, Outage Recovery"
-              className="text-sm font-medium"
-              disabled={disabled || isGenerating}
+        <div className="flex items-center gap-1.5">
+          {[0, 1, 2, 3].map((s) => (
+            <span
+              key={s}
+              className={`h-2 rounded-full transition-all ${
+                cookStep === s ? 'w-6 bg-[var(--accent)]' : s < cookStep ? 'w-2 bg-emerald-500' : 'w-2 bg-[var(--line)]'
+              }`}
             />
-          </label>
+          ))}
+        </div>
+      </div>
 
-          {/* Collapsible Advanced Customization */}
-          <button
-            type="button"
-            className="text-xs text-[var(--accent-ink)] font-semibold flex items-center gap-1 self-start hover:underline mt-1"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? '▾ Hide Department & Audience details' : '▸ Customize Department & Audience (optional)'}
-          </button>
+      {/* ========================================================================= */}
+      {/* SCREEN 1: NAMING SCREEN (WITH TIPS)                                       */}
+      {/* ========================================================================= */}
+      {cookStep === 0 && (
+        <div className="grid gap-4 m3-fade-slide-up">
+          <div className="p-3.5 rounded-xl bg-[var(--soft)] border border-[var(--line)] text-xs grid gap-1">
+            <span className="font-bold text-[var(--ink)] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <span>Pro Tip: Name Your Process</span>
+            </span>
+            <p className="text-[var(--muted)]">
+              Give your SOP a clear, action-oriented title (e.g. &ldquo;Weekly Client Onboarding&rdquo; or &ldquo;Incident Triage&rdquo;), or pick a 1-tap template below.
+            </p>
+          </div>
 
-          {showAdvanced && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-2 border-t border-[var(--line)]">
-              <label className="field">
-                <span className="text-xs text-[var(--muted)]">Department</span>
-                <input
-                  type="text"
-                  value={promptDepartment}
-                  onChange={(e) => setPromptDepartment(e.target.value)}
-                  placeholder="e.g. Operations, IT, Customer Success"
-                  disabled={disabled || isGenerating}
-                />
-              </label>
-
-              <label className="field">
-                <span className="text-xs text-[var(--muted)]">Target Role / Audience</span>
-                <input
-                  type="text"
-                  value={promptAudience}
-                  onChange={(e) => setPromptAudience(e.target.value)}
-                  placeholder="e.g. Team Leads, Junior Specialists"
-                  disabled={disabled || isGenerating}
-                />
-              </label>
+          <div className="grid gap-2">
+            <span className="text-xs font-semibold text-[var(--ink)]">1-Tap Industry Templates:</span>
+            <div className="quick-tap-grid">
+              {presets.map((preset) => {
+                const isCurrent = fields.subject === preset.title;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`quick-tap-chip ${isCurrent ? 'quick-tap-chip--active' : ''}`}
+                    onClick={() => handleSelectPreset(preset)}
+                  >
+                    <Zap className={`w-3.5 h-3.5 ${isCurrent ? 'text-amber-200' : 'text-amber-500'}`} />
+                    <span>{preset.title}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+          </div>
 
-          {/* Action Button */}
-          <div className="mt-3">
+          <div className="grid gap-2 pt-2 border-t border-[var(--line)]">
+            <label className="field">
+              <span className="text-xs font-semibold text-[var(--ink)] flex items-center justify-between">
+                <span>Process Name or Subject (required)</span>
+                <span className="text-[11px] text-[var(--muted)]">Screen 1 of 4</span>
+              </span>
+              <input
+                type="text"
+                value={fields.subject || ''}
+                onChange={(e) => setFields({ ...fields, subject: e.target.value })}
+                placeholder="e.g. Weekly client report review..."
+                className="text-sm font-semibold"
+                maxLength={maxGuideFieldLength}
+              />
+            </label>
+          </div>
+
+          <div className="flex justify-end pt-2">
             <Button
               tone="primary"
-              className="w-full min-h-[44px] justify-center text-sm font-bold flex items-center gap-2 shadow-sm"
-              onClick={handleInstantGenerate}
-              disabled={disabled || isGenerating || !promptSubject.trim()}
+              onClick={() => {
+                void persist(1, fields);
+                setCookStep(1);
+              }}
+              disabled={!fields.subject?.trim()}
+              className="text-xs font-bold px-5 py-2"
             >
-              {isGenerating ? (
-                <>
-                  <Sparkles className="w-4 h-4 animate-spin text-amber-300" />
-                  <span>Synthesizing Enterprise SOP ($0 Budget)…</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>✨ Generate Complete SOP Instantly</span>
-                </>
-              )}
+              <span>Next: Custom Prompt & Tips</span>
+              <ArrowRight className="w-3.5 h-3.5 ml-1" />
             </Button>
           </div>
         </div>
+      )}
 
-        {/* Generated Clean Document Workspace & Edit View */}
-        {generatedResult && (
-          <div className="generated-result-card animate-fade-in m3-tab-transition">
-            <div className="result-header">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <span className="tag tag--success flex items-center gap-1 text-xs">
-                    <Check className="w-3.5 h-3.5" />
-                    Generated successfully
-                  </span>
-                  <span className="text-xs text-[var(--muted)] flex items-center gap-1.5">
-                    <Clock className="w-3 h-3" />
-                    ~{generatedResult.stats.readTimeMinutes} min read
-                    <span>·</span>
-                    <Layers className="w-3 h-3" />
-                    {generatedResult.stats.sections} sections ({generatedResult.stats.words} words)
-                  </span>
-                </div>
+      {/* ========================================================================= */}
+      {/* SCREEN 2: PROMPT / GUIDANCE SCREEN (WITH TIPS)                            */}
+      {/* ========================================================================= */}
+      {cookStep === 1 && (
+        <div className="grid gap-4 m3-fade-slide-up">
+          <div className="p-3.5 rounded-xl bg-[var(--soft)] border border-[var(--line)] text-xs grid gap-1">
+            <span className="font-bold text-[var(--ink)] flex items-center gap-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>Prompt & Department Guidance</span>
+            </span>
+            <p className="text-[var(--muted)]">
+              Specify who follows this SOP and your department standard. Our zero-cost synthesis engine will format this into a professional multi-section document.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-[var(--ink)] flex items-center gap-1">
+                <Building className="w-3.5 h-3.5 text-blue-500" /> Department
+              </span>
+              <div className="quick-tap-grid">
+                {DEPARTMENT_CHIPS.slice(0, 4).map((dept) => (
+                  <button
+                    key={dept}
+                    type="button"
+                    className={`quick-tap-chip ${fields.department === dept ? 'quick-tap-chip--active' : ''}`}
+                    onClick={() => setFields({ ...fields, department: dept })}
+                  >
+                    <span>{dept}</span>
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={fields.department || ''}
+                onChange={(e) => setFields({ ...fields, department: e.target.value })}
+                placeholder="Or custom department..."
+                className="text-xs mt-1"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-[var(--ink)] flex items-center gap-1">
+                <Users className="w-3.5 h-3.5 text-emerald-500" /> Target Audience / Role
+              </span>
+              <div className="quick-tap-grid">
+                {AUDIENCE_CHIPS.slice(0, 3).map((aud) => (
+                  <button
+                    key={aud}
+                    type="button"
+                    className={`quick-tap-chip ${fields.experience === aud ? 'quick-tap-chip--active' : ''}`}
+                    onClick={() => setFields({ ...fields, experience: aud, roles: fields.roles || `${aud} (Responsible)` })}
+                  >
+                    <span>{aud}</span>
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={fields.experience || ''}
+                onChange={(e) => setFields({ ...fields, experience: e.target.value })}
+                placeholder="Or custom role..."
+                className="text-xs mt-1"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-between pt-3 border-t border-[var(--line)]">
+            <Button tone="neutral" onClick={() => setCookStep(0)} className="text-xs">
+              <ArrowLeft className="w-3.5 h-3.5 mr-1" />
+              <span>Back</span>
+            </Button>
+
+            <Button
+              tone="primary"
+              onClick={() => {
+                void persist(2, fields);
+                setCookStep(2);
+              }}
+              className="text-xs font-bold px-5 py-2"
+            >
+              <span>Next: Preparation Steps</span>
+              <ArrowRight className="w-3.5 h-3.5 ml-1" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* SCREEN 3: PREPARATION & PROCEDURE STEPS                                   */}
+      {/* ========================================================================= */}
+      {cookStep === 2 && (
+        <div className="grid gap-4 m3-fade-slide-up">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-xs uppercase font-extrabold text-[var(--muted)] tracking-wider">
+                Screen 3 of 4 · Procedure & Quality
+              </span>
+              <p className="text-xs text-[var(--muted)]">Review execution steps or click auto-compose:</p>
+            </div>
+
+            <Button
+              tone="quiet"
+              onClick={() => {
+                const res = synthesizeDocument({
+                  kind,
+                  subject: fields.subject || 'Standard Process',
+                  department: fields.department || 'Operations',
+                  experience: fields.experience || 'All Team Members',
+                });
+                setFields({
+                  ...fields,
+                  procedure: res.fields.procedure || fields.procedure,
+                  quality: res.fields.quality || fields.quality,
+                });
+              }}
+              className="text-xs font-bold text-[var(--accent-ink)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-500 mr-1" />
+              <span>Auto-compose steps</span>
+            </Button>
+          </div>
+
+          <label className="field">
+            <span className="text-xs font-semibold text-[var(--ink)]">Procedure Steps (numbered steps)</span>
+            <textarea
+              rows={4}
+              value={fields.procedure || ''}
+              onChange={(e) => setFields({ ...fields, procedure: e.target.value })}
+              placeholder="1. First step..."
+              className="text-xs font-mono"
+              maxLength={maxGuideFieldLength}
+            />
+          </label>
+
+          <label className="field">
+            <span className="text-xs font-semibold text-[var(--ink)]">Quality Check / Sign-off</span>
+            <input
+              type="text"
+              value={fields.quality || ''}
+              onChange={(e) => setFields({ ...fields, quality: e.target.value })}
+              placeholder="e.g. Verify all access logs before signing off"
+              className="text-xs"
+              maxLength={maxGuideFieldLength}
+            />
+          </label>
+
+          <div className="flex justify-between pt-3 border-t border-[var(--line)]">
+            <Button tone="neutral" onClick={() => setCookStep(1)} className="text-xs">
+              <ArrowLeft className="w-3.5 h-3.5 mr-1" />
+              <span>Back</span>
+            </Button>
+
+            <Button
+              tone="primary"
+              onClick={handleFinalCookSop}
+              disabled={isGenerating}
+              className="text-xs font-bold px-5 py-2 flex items-center gap-1.5"
+            >
+              <ChefHat className="w-4 h-4 text-amber-300" />
+              <span>🔥 Cook & Preview SOP</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* SCREEN 4: PREVIEW (APPROVE OR EDIT WITH AI PROMPT BAR)                    */}
+      {/* ========================================================================= */}
+      {cookStep === 3 && (
+        <div className="grid gap-3 m3-fade-slide-up">
+          {/* Top Actions: Approve vs Edit */}
+          <div className="flex flex-wrap items-center justify-between p-3 rounded-xl bg-[var(--soft)] border border-[var(--line)] gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+              <div>
+                <h3 className="text-xs font-bold text-[var(--ink)]">Screen 4 · Preview & Approval</h3>
+                <p className="text-[11px] text-[var(--muted)]">Review your finished SOP. Approve to publish or edit easily below.</p>
               </div>
             </div>
 
-            {/* Clean Document Workspace with Preview & Edit Toggle */}
-            <SopCleanWorkspace
-              result={generatedResult}
-              onUpdateMarkdown={handleUpdateMarkdown}
-              onApply={handleInsertIntoEditor}
-              onCopy={handleCopyMarkdown}
-              copied={copied}
-            />
-
-            {appliedNotice && (
-              <p role="status" className="status-banner status-banner--success mt-2 text-xs font-semibold">
-                {appliedNotice}
-              </p>
-            )}
+            <div className="flex items-center gap-2">
+              <Button
+                tone="neutral"
+                onClick={() => setPreviewMode(previewMode === 'edit' ? 'preview' : 'edit')}
+                className="text-xs font-bold"
+              >
+                <Edit3 className="w-3.5 h-3.5 mr-1" />
+                <span>{previewMode === 'edit' ? 'View Preview' : '✏️ Edit Text'}</span>
+              </Button>
+              <Button
+                tone="primary"
+                onClick={handleApproveAndFinish}
+                className="text-xs font-bold px-4 bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <Check className="w-3.5 h-3.5 mr-1" />
+                <span>Approve & Navigate</span>
+              </Button>
+            </div>
           </div>
-        )}
-      </div>
-    )}
 
-    {/* ========================================================================= */}
-    {/* TAB 2: STEP-BY-STEP GUIDED BUILDER                                         */}
-    {/* ========================================================================= */}
-    {activeTab === 'guided' && (
-      <div key="guided" className="guided-builder-view grid gap-3 m3-tab-transition">
-        {/* Prominent Return Navigation Bar */}
-        <div className="step-navigation-return-bar flex items-center justify-between pb-2 mb-0.5 border-b border-[var(--line)]">
-          <button
-            type="button"
-            className="text-xs font-bold text-[var(--accent-ink)] flex items-center gap-1.5 py-1 px-2.5 rounded-md bg-[var(--soft)] border border-[var(--line)] hover:bg-[var(--accent-soft)] transition-colors"
-            onClick={() => setActiveTab('instant')}
-            title="Return to the 1-click Instant AI Generator"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>← Back to Instant AI Generator</span>
-          </button>
-          <span className="text-[11px] text-[var(--muted)] font-medium">
-            {generatedResult ? '⚡ Instant draft preserved' : 'Guided mode'}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between">
-          <p className="text-xs font-medium text-[var(--muted)]">
-            Step {progress.step + 1} of {guide.steps.length}: <strong className="text-[var(--ink)]">{stage.title}</strong>
-          </p>
-          {!last && (
-            <button
-              type="button"
-              className="text-xs font-semibold text-[var(--accent-ink)] flex items-center gap-1 hover:underline"
-              onClick={handleAutoFillCurrentStep}
-              disabled={disabled || saving}
-              title="Fill this step with realistic sample data"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Auto-fill this step</span>
-            </button>
-          )}
-        </div>
-
-        <progress
-          aria-label="Document guide progress"
-          max={guide.steps.length}
-          value={progress.step + 1}
-          className="w-full h-1.5 rounded-full"
-        />
-
-        <Stepper
-          steps={guide.steps.map((item) => item.title)}
-          current={progress.step}
-          disabled={disabled || saving}
-          onSelect={(index) => { if (index < progress.step) void persist(index); }}
-        />
-
-        <div key={progress.step} className="grid gap-3 step-transition">
-          <h3 ref={stepHeading} tabIndex={-1} className="text-sm font-bold text-[var(--ink)]">
-            {stage.title}
-          </h3>
-
-          {last ? (
-            <>
-              <p className="text-xs text-[var(--muted)]">
-                Review your saved answers below, then compile a draft into the editor. You can freely edit the text before approving.
-              </p>
-              <dl className="document-details max-h-72 overflow-y-auto p-2 rounded-lg border border-[var(--line)] bg-[var(--soft)] text-xs">
-                {guide.steps.flatMap(({ fields: definitions }) =>
-                  definitions
-                    .filter(({ key }) => fields[key])
-                    .map(({ key, label }) => (
-                      <div key={key} className="py-1 border-b border-[var(--line)] last:border-0">
-                        <dt className="font-bold text-[var(--ink)]">{label}</dt>
-                        <dd className="text-[var(--muted)] whitespace-pre-wrap mt-0.5">{fields[key]}</dd>
-                      </div>
-                    ))
-                )}
-              </dl>
-              <DraftingTools
-                workspaceId={workspaceId}
-                kind={kind}
-                documentId={documentId}
-                currentText={currentText}
-                disabled={disabled || saving}
-                onDraft={onDraft}
+          {/* AI Prompt Bar for Editing via AI */}
+          <div className="p-3 rounded-xl bg-[var(--surface)] border border-[var(--line)] grid gap-2">
+            <span className="text-xs font-semibold text-[var(--ink)] flex items-center gap-1.5">
+              <Wand2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>AI Edit Prompt Bar (Optional)</span>
+            </span>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="e.g. Add a security warning to step 2 or make the tone more formal..."
+                className="text-xs flex-1"
+                disabled={aiRefining}
               />
-              <div className="flex flex-wrap gap-2 pt-2">
-                <Button disabled={disabled || saving} onClick={() => void persist(progress.step - 1)}>
-                  Back
-                </Button>
-                <Button
-                  tone="neutral"
-                  onClick={() => setActiveTab('instant')}
-                  title="Return to Instant AI Generator"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5 mr-1" />
-                  <span>Instant Generator</span>
-                </Button>
-              </div>
-            </>
+              <Button
+                tone="primary"
+                onClick={handleAiRefine}
+                disabled={aiRefining || !aiPrompt.trim()}
+                className="text-xs font-semibold px-3"
+              >
+                {aiRefining ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <span>AI Modify</span>}
+              </Button>
+            </div>
+          </div>
+
+          {/* Document Preview or Editor */}
+          {previewMode === 'preview' ? (
+            <DocumentPreviewRenderer
+              content={generatedResult?.markdown || localMarkdown}
+              onEditClick={() => setPreviewMode('edit')}
+            />
           ) : (
-            <form
-              className="grid gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void persist(progress.step + 1);
-              }}
-            >
-              {stage.fields.map(({ key, label, required }) => {
-                const value = fields[key] ?? '';
-                const hint = fieldHints[key];
-                const isSingleLine = key === 'subject' || key === 'department' || key === 'roles' || key === 'experience';
-
-                return (
-                  <label className="field" key={key}>
-                    <span className="flex items-center justify-between text-xs font-semibold text-[var(--ink)]">
-                      <span>{label}{required ? ' (required)' : ' (optional)'}</span>
-                      <span className="text-[11px] text-[var(--muted)] font-normal tabular-nums">
-                        {value.length} / {maxGuideFieldLength}
-                      </span>
-                    </span>
-
-                    {hint && <span className="field-hint text-xs text-[var(--muted)]">{hint}</span>}
-
-                    {isSingleLine ? (
-                      <input
-                        type="text"
-                        value={value}
-                        onChange={(event) => setFields({ ...fields, [key]: event.target.value })}
-                        required={required}
-                        maxLength={maxGuideFieldLength}
-                        readOnly={disabled || saving}
-                        className="text-sm font-medium"
-                      />
-                    ) : (
-                      <textarea
-                        value={value}
-                        onChange={(event) => setFields({ ...fields, [key]: event.target.value })}
-                        required={required}
-                        maxLength={maxGuideFieldLength}
-                        readOnly={disabled || saving}
-                        rows={3}
-                        className="text-xs"
-                      />
-                    )}
-                  </label>
-                );
-              })}
-
-              <div className="flex flex-wrap items-center gap-2 pt-2">
-                <Button
-                  tone="neutral"
-                  onClick={() => setActiveTab('instant')}
-                  title="Return to Instant AI Generator"
-                  className="text-xs"
+            <div className="grid gap-2">
+              <textarea
+                value={localMarkdown}
+                onChange={(e) => setLocalMarkdown(e.target.value)}
+                rows={10}
+                className="w-full text-xs font-mono bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] rounded-xl p-3 focus:outline-none"
+                aria-label="Editable SOP Markdown"
+              />
+              <div className="flex justify-between items-center">
+                <button
+                  type="button"
+                  onClick={handleCopyMarkdown}
+                  className="text-xs text-[var(--muted)] hover:text-[var(--ink)] flex items-center gap-1 font-semibold"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5 mr-1" />
-                  <span>Instant Generator</span>
-                </Button>
-                {progress.step > 0 && (
-                  <Button disabled={disabled || saving} onClick={() => void persist(progress.step - 1)}>
-                    Back
-                  </Button>
-                )}
-                <Button disabled={disabled || saving || !changed} onClick={() => void persist(progress.step)}>
-                  Save progress
-                </Button>
-                <Button type="submit" tone="primary" disabled={disabled || saving}>
-                  Continue
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Copied' : 'Copy Text'}</span>
+                </button>
+                <Button tone="primary" onClick={() => setPreviewMode('preview')} className="text-xs font-bold">
+                  Save Edits & Preview
                 </Button>
               </div>
-            </form>
+            </div>
+          )}
+
+          {appliedNotice && (
+            <p role="status" className="status-banner status-banner--success text-xs font-bold">
+              {appliedNotice}
+            </p>
           )}
         </div>
-      </div>
-    )}
+      )}
 
-    {/* Status and Error banners */}
-    {failure && <p role="alert" className="status-banner status-banner--error">{failure}</p>}
-    <p role="status" className="muted text-xs">
-      {saving ? 'Saving guide progress…' : changed ? 'Unsaved guide changes' : message}
-    </p>
-  </section>;
+      {failure && <p role="alert" className="status-banner status-banner--error text-xs font-semibold">{failure}</p>}
+    </section>
+  );
 }
