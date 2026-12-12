@@ -416,6 +416,7 @@ export default function DocumentReviewView({
             )}
             <DocumentPreviewRenderer
               content={content}
+              kindLabel={kindLabel}
               variant="paper"
               changedSnippets={changedSnippets}
               onEditClick={editable ? () => onChangeMode(true) : undefined}

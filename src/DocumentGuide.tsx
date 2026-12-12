@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -15,7 +15,7 @@ import {
 import { api, ApiError } from './api';
 import { applyRefinementText, computeChangedSnippets } from './document-refine';
 import DocumentReviewView from './DocumentReviewView';
-import { maxGuideFieldLength } from './guides';
+import { documentKindLabels, maxGuideFieldLength } from './guides';
 import { maxSelectedProfiles, profileScope } from './memory-fields';
 import type { MemoryProfile } from './memory-fields';
 import { KIND_PRESETS, synthesizeDocument } from './sop-generator';
@@ -39,7 +39,7 @@ const ROLE_TAGS = [
 
 function cleanInitialSubject(title?: string): string {
   const trimmed = title?.trim() ?? '';
-  if (!trimmed || trimmed.toLowerCase() === 'untitled sop') return '';
+  if (!trimmed || ['Untitled SOP', ...Object.values(documentKindLabels).map(label => 'Untitled ' + label)].some(title => title.toLowerCase() === trimmed.toLowerCase())) return '';
   return trimmed;
 }
 
@@ -195,6 +195,9 @@ export default function DocumentGuide({
   onWriteManually?: () => void;
   onComplete?: (next: WizardDraft, status: 'draft' | 'needs-review' | 'approved') => void;
 }) {
+  const kindLabel = documentKindLabels[kind as keyof typeof documentKindLabels] ?? 'Document';
+  const wizardLabel = kind === 'sop' ? 'SOP' : kindLabel.toLowerCase();
+  const untitled = 'Untitled ' + wizardLabel;
   const toggleId = useId();
   const [step, setStep] = useState<number>(0);
   const [loaded, setLoaded] = useState(false);
@@ -225,7 +228,7 @@ export default function DocumentGuide({
 
   // Step 3 states
   const [draftContent, setDraftContent] = useState(currentText);
-  const [draftTitle, setDraftTitle] = useState(cleanInitialSubject(documentTitle) || 'Untitled SOP');
+  const [draftTitle, setDraftTitle] = useState(cleanInitialSubject(documentTitle) || untitled);
   const [editMode, setEditMode] = useState(false);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [changedSnippets, setChangedSnippets] = useState<string[]>([]);
@@ -266,15 +269,8 @@ export default function DocumentGuide({
 
   const guidePath = `/workspaces/${workspaceId}/documents/${documentId}/guide`;
   const docPath = `/workspaces/${workspaceId}/documents/${documentId}`;
-  const kindPresets = KIND_PRESETS[kind] ?? KIND_PRESETS.sop;
-  const allPresets = useMemo(
-    () =>
-      kind === 'sop'
-        ? kindPresets
-        : [...kindPresets, ...KIND_PRESETS.sop.filter((p) => !kindPresets.some((kp) => kp.id === p.id))],
-    [kind, kindPresets],
-  );
-  const visibleTemplates = kindPresets.slice(0, 3);
+  const allPresets = KIND_PRESETS[kind] ?? KIND_PRESETS.sop;
+  const visibleTemplates = allPresets.slice(0, 3);
   const hasMoreTemplates = allPresets.length > visibleTemplates.length;
 
   useEffect(() => {
@@ -304,7 +300,7 @@ export default function DocumentGuide({
           ...(initialSubject ? { subject: initialSubject } : { subject: '' }),
         };
         setFields(mergedFields);
-        setDraftTitle(initialSubject || startTitle || 'Untitled SOP');
+        setDraftTitle(initialSubject || startTitle || untitled);
 
         const matched = allPresets.find((p) => p.title === initialSubject);
         if (matched) {
@@ -361,7 +357,7 @@ export default function DocumentGuide({
     return () => {
       active = false;
     };
-  }, [guidePath, workspaceId, allPresets]);
+  }, [guidePath, workspaceId, allPresets, untitled]);
 
   useEffect(() => {
     if (!useBusinessMemory) return;
@@ -447,7 +443,7 @@ export default function DocumentGuide({
       nextContent: string,
       status: 'draft' | 'needs-review' | 'approved' = draftStatus ?? 'draft',
     ) => {
-      const cleanTitle = (nextTitle.trim() || fields.subject?.trim() || 'Untitled SOP').slice(0, 160);
+      const cleanTitle = (nextTitle.trim() || fields.subject?.trim() || untitled).slice(0, 160);
       const saved = await api<WizardDraft>(docPath, 'PUT', {
         title: cleanTitle,
         content: nextContent,
@@ -458,7 +454,7 @@ export default function DocumentGuide({
       onSyncDraft?.(saved);
       return saved;
     },
-    [docPath, draftStatus, fields.subject, onSyncDraft],
+    [docPath, draftStatus, fields.subject, onSyncDraft, untitled],
   );
 
   useEffect(() => {
@@ -496,7 +492,7 @@ export default function DocumentGuide({
 
     const synthesized = synthesizeDocument({
       kind,
-      subject: subjectVal.trim() || 'Standard Operating Procedure',
+      subject: subjectVal.trim() || kindLabel,
       department: deptVal,
       experience: roleVal,
       roles: fields.roles,
@@ -570,7 +566,7 @@ export default function DocumentGuide({
   async function handleStep2Next() {
     setErrorNotice('');
     let nextSteps = stepsList;
-    const subjectVal = fields.subject?.trim() || 'Standard Operating Procedure';
+    const subjectVal = fields.subject?.trim() || kindLabel;
     if (nextSteps.length === 0 || !autoComposedEditedRef.current) {
       nextSteps = composeStepsFromStep1(
         subjectVal,
@@ -641,7 +637,7 @@ export default function DocumentGuide({
     const cleanSteps = stepsList.map((s) => s.trim()).filter(Boolean);
     if (!cleanSteps.length || disabled) return;
 
-    const cleanSubject = fields.subject?.trim() || cleanInitialSubject(documentTitle) || 'Standard Operating Procedure';
+    const cleanSubject = fields.subject?.trim() || cleanInitialSubject(documentTitle) || kindLabel;
     const procedureText = serializeProcedureSteps(cleanSteps);
 
     setIsGenerating(true);
@@ -704,7 +700,7 @@ export default function DocumentGuide({
           ? problem.message
           : problem instanceof Error
             ? problem.message
-            : 'Could not generate your SOP right now. All your details are still saved.';
+            : 'Could not generate this draft right now. Check your details and try again.';
       setGenerationError(msg);
     } finally {
       setIsGenerating(false);
@@ -747,7 +743,7 @@ export default function DocumentGuide({
       }
 
       if (refined.length > 16000) {
-        setAiError('This SOP is near the 16,000-character limit. Shorten the document before adding more.');
+        setAiError('This document is near the 16,000-character limit. Shorten it before adding more.');
         return;
       }
 
@@ -762,7 +758,7 @@ export default function DocumentGuide({
       setDraftContent(savedDoc.content);
       setStatusNotice('Edit applied and saved. Changed text is highlighted below.');
     } catch (problem) {
-      setAiError(problem instanceof ApiError ? problem.message : 'Could not apply AI edit. Your SOP text is unchanged.');
+      setAiError(problem instanceof ApiError ? problem.message : 'Could not apply AI edit. Your document text is unchanged.');
     } finally {
       setAiRefining(false);
     }
@@ -797,7 +793,7 @@ export default function DocumentGuide({
       } else {
         setCompletedBanner(
           status === 'approved'
-            ? 'SOP approved! Opening your Document Library…'
+            ? 'Document approved. Opening your Document Library…'
             : 'Sent for review! Opening your Document Library…',
         );
         onComplete?.(savedDoc, status);
@@ -868,7 +864,7 @@ export default function DocumentGuide({
         <div className="sop-wizard-cooking-icon">
           <ChefHat size={34} aria-hidden="true" />
         </div>
-        <h2>Creating your SOP…</h2>
+        <h2>Creating your {wizardLabel}…</h2>
         <p className="muted">Formatting your procedure steps, roles, and quality checks.</p>
         <div className="cook-progress-bar-bg w-full max-w-[18rem]">
           <div className="cook-progress-bar-fill w-3/4 animate-pulse" />
@@ -884,8 +880,9 @@ export default function DocumentGuide({
     const primaryStatus = canApprove ? 'approved' : 'needs-review';
     return (
       <DocumentReviewView
-        ariaLabel="Step 4: Review and approve SOP"
-        title={draftTitle || 'Untitled SOP'}
+        ariaLabel={`Step 4: Review and approve ${wizardLabel}`}
+        kindLabel={kindLabel}
+        title={draftTitle || untitled}
         statusLabel="Draft"
         statusTone="draft"
         content={draftContent}
@@ -936,7 +933,7 @@ export default function DocumentGuide({
      SCREENS 1, 2, 3: VIEWPORT-FITTED WIZARD SHELL
      ===================================================================== */
   return (
-    <section className="panel sop-wizard-shell" aria-label="Guided SOP creation">
+    <section className="panel sop-wizard-shell" aria-label={`Guided ${wizardLabel} creation`}>
       <header className="sop-wizard-header">
         <div className="sop-wizard-header-top">
           <div>
@@ -989,7 +986,7 @@ export default function DocumentGuide({
         {generationError && (
           <div role="alert" className="status-banner status-banner--error sop-wizard-error">
             <div className="grid gap-1">
-              <strong>Could not create SOP</strong>
+              <strong>Could not create {wizardLabel}</strong>
               <span>{generationError}</span>
             </div>
             <Button tone="primary" onClick={() => void handleCreateSop()} disabled={disabled}>
@@ -1018,7 +1015,7 @@ export default function DocumentGuide({
                   setComposedForSubject('');
                   autoComposedEditedRef.current = false;
                   setFields((prev) => ({ ...prev, subject: val }));
-                  setDraftTitle(val || 'Untitled SOP');
+                  setDraftTitle(val || untitled);
                 }}
                 placeholder="e.g. Weekly client onboarding checklist"
                 maxLength={maxGuideFieldLength}
@@ -1114,7 +1111,7 @@ export default function DocumentGuide({
               </div>
               <p className="muted text-xs m-0">
                 {useBusinessMemory
-                  ? 'Review what notes will be included before creating your SOP.'
+                  ? 'Review which notes will be included before creating your draft.'
                   : 'Off by default. Turn on to include team guidance or saved profiles.'}
               </p>
 
@@ -1248,19 +1245,19 @@ export default function DocumentGuide({
           <div className="sop-step-content m3-fade-slide-up">
             {!allowGemini && (
               <p className="status-banner text-xs m-0" role="status">
-                AI drafting is off in Privacy Settings. Your SOP will be created locally using structured templates.
+                AI drafting is off in Privacy Settings. Your draft will be created locally using structured templates.
               </p>
             )}
 
             <div className="sop-step-block-head">
               <p className="muted text-sm m-0">
-                Review the steps for <strong>{fields.subject || 'your SOP'}</strong>. Edit, reorder, or add steps below.
+                Review the steps for <strong>{fields.subject || 'your ' + wizardLabel}</strong>. Edit, reorder, or add steps below.
               </p>
               <Button
                 tone="quiet"
                 onClick={() => {
                   const recomposed = composeStepsFromStep1(
-                    fields.subject || 'Standard Operating Procedure',
+                    fields.subject || kindLabel,
                     fields.department,
                     fields.experience,
                     fields.prompt,
@@ -1378,7 +1375,7 @@ export default function DocumentGuide({
               onClick={() => void handleCreateSop()}
               disabled={!stepsList.some((s) => s.trim()) || disabled || isGenerating}
             >
-              <span>Create SOP</span>
+              <span>Create {wizardLabel}</span>
               <ArrowRight size={16} aria-hidden="true" />
             </Button>
           )}

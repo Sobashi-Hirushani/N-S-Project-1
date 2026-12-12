@@ -1,3 +1,4 @@
+import { documentGuides } from './guides';
 export type DocumentPreset = {
   id: string;
   title: string;
@@ -363,7 +364,7 @@ export function synthesizeDocument({
     '### Required Resources',
     resources,
     '',
-    '## 5. Step-by-Step Execution Procedure',
+    kind === 'sop' ? '## 5. Step-by-Step Execution Procedure' : `## 5. ${documentGuides[kind]?.headings[2] ?? 'Steps'}`,
     procedure,
     '',
     '### Decision Criteria & Branching Rules',

@@ -5,6 +5,7 @@ interface DocumentPreviewRendererProps {
   content: string;
   className?: string;
   variant?: 'card' | 'paper';
+  kindLabel?: string;
   changedSnippets?: string[];
   onEditClick?: () => void;
 }
@@ -116,6 +117,7 @@ export default function DocumentPreviewRenderer({
   content,
   className = '',
   variant = 'card',
+  kindLabel,
   changedSnippets,
   onEditClick,
 }: DocumentPreviewRendererProps) {
@@ -126,7 +128,7 @@ export default function DocumentPreviewRenderer({
       <div className={`p-6 text-center text-[var(--muted)] bg-[var(--surface)] border border-[var(--line)] rounded-xl ${className}`}>
         <FileText className="w-8 h-8 mx-auto mb-2 opacity-40 text-[var(--accent-ink)]" aria-hidden="true" />
         <p className="font-medium text-sm">No document text to display yet.</p>
-        <p className="text-xs mt-1">Switch to Edit mode or run the SOP steps to generate this document.</p>
+        <p className="text-xs mt-1">Switch to Edit to add content.</p>
         {onEditClick && (
           <button
             type="button"
@@ -194,14 +196,14 @@ export default function DocumentPreviewRenderer({
       : `document-rendered-view bg-[var(--surface)] text-[var(--ink)] rounded-xl border border-[var(--line)] overflow-hidden shadow-xs ${className}`;
 
   return (
-    <div className={wrapperClass} role="region" aria-label="Formatted SOP document">
+    <div className={wrapperClass} role="region" aria-label={kindLabel ? 'Formatted ' + kindLabel.toLowerCase() : 'Formatted document'}>
       {(documentTitle || metadataItems.length > 0) && (
         <div className="doc-header-banner p-5 md:p-7 border-b border-[var(--line)] bg-[var(--soft)]/45">
           {documentTitle && (
             <div className="flex items-start justify-between gap-3 mb-3">
               <div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--accent-soft)] text-[var(--accent-ink)] border border-[var(--line)] mb-2">
-                  <FileText className="w-3.5 h-3.5" aria-hidden="true" /> Standard Operating Procedure
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" /> {kindLabel ?? 'Document'}
                 </span>
                 <h1 className="text-xl md:text-2xl font-extrabold text-[var(--ink)] tracking-tight leading-snug">
                   {documentTitle}

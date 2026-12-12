@@ -4,6 +4,20 @@ type Guide = { steps: readonly GuideStep[]; headings: readonly string[] };
 
 export const maxGuideFieldLength = 700;
 
+export const documentKindLabels = {
+  sop: 'Standard operating procedure',
+  report: 'Client report',
+  'work-instruction': 'Work instruction',
+  'training-guide': 'Training guide',
+  'qa-checklist': 'QA checklist',
+  policy: 'Department policy',
+} as const;
+
+const wizardContextFields = [
+  { key: 'prompt', label: 'Describe what you need' },
+  { key: 'department', label: 'Department' },
+  { key: 'experience', label: 'Experience level' },
+];
 const contextFields = [
   { key: 'purpose', label: 'Purpose', required: true },
   { key: 'scope', label: 'Scope' },
@@ -27,7 +41,7 @@ const governanceFields = [
 function guide(subject: string, execution: string, headings: readonly string[]): Guide {
   return {
     steps: [
-      { title: 'Purpose and scope', fields: [{ key: 'subject', label: subject, required: true }, ...contextFields] },
+      { title: 'Purpose and scope', fields: [{ key: 'subject', label: subject, required: true }, ...wizardContextFields, ...contextFields] },
       { title: 'People and preparation', fields: preparationFields },
       { title: 'Execution and exceptions', fields: [{ ...executionFields[0], label: execution }, ...executionFields.slice(1)] },
       { title: 'Quality and governance', fields: governanceFields },

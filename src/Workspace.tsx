@@ -1,3 +1,4 @@
+import { documentKindLabels as kinds } from './guides';
 import PublicHeader from './PublicHeader';
 import { sitePath } from './site-path';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
@@ -23,15 +24,6 @@ import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
 
 import { BarChart3, CheckSquare, FileText, FileType, GraduationCap, ShieldCheck } from 'lucide-react';
-
-const kinds = {
-  sop: 'Standard operating procedure',
-  report: 'Client report',
-  'work-instruction': 'Work instruction',
-  'training-guide': 'Training guide',
-  'qa-checklist': 'QA checklist',
-  policy: 'Department policy',
-} as const;
 
 const kindIcons: Record<keyof typeof kinds, typeof FileText> = {
   sop: FileText,

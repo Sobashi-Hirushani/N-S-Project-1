@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as XLSX from '@e965/xlsx';
+import { compileGuide, guideFields } from './document-guides.mjs';
 import { buildPdf } from './pdf.mjs';
 import { streamMetricUpload } from './imports.mjs';
 import { readUploadPolicy } from './upload-policy.mjs';
@@ -83,6 +84,24 @@ test('typed imports sum only compatible additive metrics using exact decimals', 
   await assert.rejects(csv('Revenue,2,additive,USD\nRevenue,3,additive,EUR'), /matching units/);
   await assert.rejects(csv('Unique users,2,additive,count'), /unique counts/);
   await assert.rejects(importMetrics('csv', Buffer.from('metric,value\nCustom,1\ncustom,2')), /Repeated metric/);
+});
+
+test('each guided document accepts and compiles the wizard context', () => {
+  const input = {
+    subject: 'Example document',
+    prompt: 'Include the handover steps.',
+    department: 'Support',
+    experience: 'Team leads',
+    roles: 'Team leads (Responsible)',
+    purpose: 'Give the team clear instructions.',
+    procedure: 'Record the handover.',
+  };
+  for (const kind of ['sop', 'work-instruction', 'training-guide', 'qa-checklist', 'policy']) {
+    const fields = guideFields(kind, input);
+    assert.deepEqual(fields, input, kind);
+    const draft = compileGuide({ kind, fields }).join('\n');
+    for (const value of Object.values(input)) assert.ok(draft.includes(value), kind + ': ' + value);
+  }
 });
 
 test('guided AI sections must follow the requested schema headings', async () => {
