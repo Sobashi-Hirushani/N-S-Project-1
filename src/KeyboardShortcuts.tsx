@@ -24,9 +24,6 @@ const WORKSPACE_SHORTCUTS: ShortcutItem[] = [
   { keys: ['g', 'b'], description: 'Go to Billing & Usage', category: 'Navigation' },
   { keys: ['g', 's'], description: 'Go to Settings', category: 'Navigation' },
   { keys: ['g', 'h'], description: 'Go to Help & Support', category: 'Navigation' },
-  { keys: ['Alt', '→'], description: 'Next SOP wizard step', category: 'Actions' },
-  { keys: ['Alt', '←'], description: 'Previous SOP wizard step', category: 'Actions' },
-  { keys: ['Ctrl / ⌘', '↵'], description: 'Advance step or generate draft', category: 'Actions' },
 ];
 
 const SITE_SHORTCUTS: ShortcutItem[] = [

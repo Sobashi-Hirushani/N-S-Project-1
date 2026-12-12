@@ -1,11 +1,21 @@
 import starterTemplates from '../config/starter-templates.json' with { type: 'json' };
 import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, FilePlus2 } from 'lucide-react';
 import type { MemoryProfile } from './memory-fields';
 import { api } from './api';
 import { Button, Dialog, Input, Select, State } from './ui';
 import DocumentPreviewRenderer from './DocumentPreviewRenderer';
+import { createBlankTemplate } from './template-filler';
 
-export type Template = { id: string; title: string; kind: string; description?: string; inputs?: string; content?: string };
+export type Template = {
+  id: string;
+  title: string;
+  kind: string;
+  category?: string;
+  description?: string;
+  inputs?: string;
+  content?: string;
+};
 type Revision = { revision: number; title: string; status: string; savedAt: string };
 type RevisionText = Revision & { content: string };
 
@@ -18,6 +28,151 @@ const templateKindLabels: Record<string, string> = {
   policy: 'Department policy',
 };
 
+const starterCategories = [
+  { id: 'all', label: 'All templates' },
+  { id: 'client-ops', label: 'Client operations' },
+  { id: 'reporting', label: 'Client reporting' },
+  { id: 'qa', label: 'QA checklists' },
+  { id: 'team', label: 'Staff & governance' },
+] as const;
+type StarterCategory = (typeof starterCategories)[number]['id'];
+
+export function TypeTemplatePicker({
+  workspaceId,
+  kind,
+  onBack,
+  onSelect,
+}: {
+  workspaceId: string;
+  kind: string;
+  onBack: () => void;
+  onSelect: (item: Template) => void;
+}) {
+  const path = '/workspaces/' + workspaceId + '/templates';
+  const [savedItems, setSavedItems] = useState<Template[]>([]);
+  const [selectingId, setSelectingId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Template | null>(null);
+  const [error, setError] = useState('');
+
+  const kindLabel = templateKindLabels[kind] ?? kind.replaceAll('-', ' ');
+  const blankOption = createBlankTemplate(kind, kindLabel);
+
+  useEffect(() => {
+    let active = true;
+    void api<Template[]>(path)
+      .then((list) => {
+        if (active) setSavedItems(list.filter((item) => item.kind === kind));
+      })
+      .catch(() => {
+        if (active) setSavedItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path, kind]);
+
+  async function selectTemplate(item: Template) {
+    if (item.content !== undefined) {
+      onSelect(item);
+      return;
+    }
+    setSelectingId(item.id);
+    setError('');
+    try {
+      const detail = await api<Template>(path + '/' + item.id);
+      onSelect({ ...item, ...detail });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The template could not be opened.');
+    } finally {
+      setSelectingId(null);
+    }
+  }
+
+  const starterForKind = (starterTemplates as Template[]).filter((item) => item.kind === kind);
+  const allTemplatesForKind = [...starterForKind, ...savedItems];
+
+  return (
+    <section className="workspace-page-stack template-library-panel" aria-label={`Choose ${kindLabel} template`}>
+      <div className="template-filler-header">
+        <Button tone="quiet" onClick={onBack}>
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Back to types</span>
+        </Button>
+        <div className="template-filler-heading-copy">
+          <span className="template-filler-kind-label">{kindLabel}</span>
+          <h2>Pick a template or start blank</h2>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="status-banner status-banner--error">
+          {error}
+        </p>
+      )}
+
+      <ul className="template-grid">
+        <li key={blankOption.id} className="panel template-card template-card--blank">
+          <div className="template-card-meta">
+            <span className="template-kind-pill">Blank document</span>
+            <span className="template-speed-pill">· Title + Fill with AI</span>
+          </div>
+          <h3>Blank {kindLabel}</h3>
+          <p>Start with just a title and a short description, then let AI structure the rest.</p>
+          <div className="template-card-actions">
+            <Button
+              tone="primary"
+              aria-label={`Use blank template: ${kindLabel}`}
+              onClick={() => onSelect(blankOption)}
+            >
+              <FilePlus2 size={16} aria-hidden="true" />
+              <span>Start blank</span>
+            </Button>
+          </div>
+        </li>
+
+        {allTemplatesForKind.map((item) => (
+          <li key={item.id} className="panel template-card">
+            <div className="template-card-meta">
+              <span className="template-kind-pill">{kindLabel}</span>
+              <span className="template-speed-pill">
+                {savedItems.some((s) => s.id === item.id) ? '· My templates' : '· Ready template'}
+              </span>
+            </div>
+            <h3>{item.title}</h3>
+            {item.description && <p>{item.description}</p>}
+            <div className="template-card-actions">
+              <Button aria-label={'Preview ' + item.title} onClick={() => setPreview(item)}>
+                Preview layout
+              </Button>
+              <Button
+                tone="primary"
+                disabled={selectingId === item.id}
+                aria-label={'Use template: ' + item.title}
+                onClick={() => void selectTemplate(item)}
+              >
+                {selectingId === item.id ? 'Opening…' : 'Use template'}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {preview && (
+        <TemplatePreview
+          key={preview.id}
+          item={preview}
+          path={path}
+          onClose={() => setPreview(null)}
+          onUse={(loadedContent) => {
+            setPreview(null);
+            onSelect({ ...preview, content: loadedContent });
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
 export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
   workspaceId: string; owner: boolean; canEdit: boolean; onSelect: (item: Template) => void;
 }) {
@@ -28,6 +183,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<Template | null>(null);
   const [retry, setRetry] = useState(0);
+  const [category, setCategory] = useState<StarterCategory>('all');
 
   useEffect(() => {
     let active = true;
@@ -52,30 +208,79 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
     }
   }
 
+  const [selectingId, setSelectingId] = useState<string | null>(null);
+
+  async function selectTemplateForUse(item: Template) {
+    if (item.content !== undefined) {
+      onSelect(item);
+      return;
+    }
+    setSelectingId(item.id);
+    setError('');
+    try {
+      const detail = await api<Template>(path + '/' + item.id);
+      onSelect({ ...item, ...detail });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'The template could not be opened.');
+    } finally {
+      setSelectingId(null);
+    }
+  }
+
   function cards(templates: Template[], saved = false) {
     return <ul className="template-grid">{templates.map(item => <li key={item.id} className="panel template-card">
+      <div className="template-card-meta">
+        <span className="template-kind-pill">{templateKindLabels[item.kind] ?? item.kind.replaceAll('-', ' ')}</span>
+        <span className="template-speed-pill">· Instant layout + AI fill</span>
+      </div>
       <h3>{item.title}</h3>
-      <p className="muted text-xs">{templateKindLabels[item.kind] ?? item.kind.replaceAll('-', ' ')} · Works without AI</p>
       {item.description && <p>{item.description}</p>}
       <div className="template-card-actions">
-        <Button aria-label={'Preview ' + item.title} onClick={() => setPreview(item)}>Preview</Button>
-        {canEdit && <Button tone="primary" aria-label={'Use template: ' + item.title} onClick={() => onSelect(item)}>Use template</Button>}
+        <Button aria-label={'Preview ' + item.title} onClick={() => setPreview(item)}>Preview layout</Button>
+        {canEdit && (
+          <Button
+            tone="primary"
+            disabled={selectingId === item.id}
+            aria-label={'Use template: ' + item.title}
+            onClick={() => void selectTemplateForUse(item)}
+          >
+            {selectingId === item.id ? 'Opening…' : 'Use template'}
+          </Button>
+        )}
         {saved && owner && <Button tone="quiet" onClick={() => { setError(''); setRemove(item); }}>Remove {item.title}</Button>}
       </div>
     </li>)}</ul>;
   }
 
+  const typedStarters = starterTemplates as Template[];
+  const visibleStarters = category === 'all'
+    ? typedStarters
+    : typedStarters.filter(item => item.category === category);
+
   return <section className="workspace-page-stack template-library-panel">
     <div className="template-library-section">
       <h2>Starter templates</h2>
-      <p className="muted template-library-intro">Pick a ready-made structure to start quickly. Templates fill directly inside your workspace without sending data to AI.</p>
-      <h3>SOPs &amp; checklists</h3>
-      {cards(starterTemplates.filter(item => item.kind !== 'report'))}
-      <h3>Client reports</h3>
-      {cards(starterTemplates.filter(item => item.kind === 'report'))}
+      <p className="muted template-library-intro">Ready-made, industry-tested operational templates. Generate structured SOPs, client reports, and QA checklists in seconds.</p>
+      
+      <div className="template-filter-tabs" role="tablist" aria-label="Template categories">
+        {starterCategories.map(cat => (
+          <button
+            key={cat.id}
+            type="button"
+            role="tab"
+            aria-selected={category === cat.id}
+            className={category === cat.id ? 'template-filter-tab template-filter-tab--active' : 'template-filter-tab'}
+            onClick={() => setCategory(cat.id)}
+          >
+            {cat.label}
+          </button>
+        ))}
+      </div>
+
+      {cards(visibleStarters)}
     </div>
     <div className="template-library-section">
-      <h2>Saved templates</h2>
+      <h2>My templates</h2>
       {items === null ? error ? <State kind="error" title={error}>
         <Button onClick={() => { setError(''); setRetry((count) => count + 1); }}>Retry</Button>
       </State> : <State kind="loading" title="Loading templates…" />
@@ -83,7 +288,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
           : cards(items, true)}
     </div>
     {preview && <TemplatePreview key={preview.id} item={preview} path={path} onClose={() => setPreview(null)}
-      onUse={canEdit ? () => { setPreview(null); onSelect(preview); } : undefined} />}
+      onUse={canEdit ? (loadedContent) => { setPreview(null); onSelect({ ...preview, content: loadedContent }); } : undefined} />}
     {remove && <Dialog title="Remove template?" onClose={() => setRemove(null)}>
       <p>{remove.title} will be removed. Drafts made from it keep their saved text.</p>
       {error && <p role="alert">{error}</p>}
@@ -95,7 +300,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
   </section>;
 }
 
-function TemplatePreview({ item, path, onClose, onUse }: { item: Template; path: string; onClose: () => void; onUse?: () => void }) {
+function TemplatePreview({ item, path, onClose, onUse }: { item: Template; path: string; onClose: () => void; onUse?: (loadedContent: string) => void }) {
   const [content, setContent] = useState(item.content);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -106,13 +311,45 @@ function TemplatePreview({ item, path, onClose, onUse }: { item: Template; path:
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [item, path]);
-  return <Dialog title={item.title} onClose={onClose}>
-    {item.inputs && <p>{item.inputs}</p>}
-    {content !== undefined ? <div className="template-preview">{content || 'This template has no text yet.'}</div>
-      : failed ? <p role="alert">This template could not be loaded. Close the preview and try again.</p>
-        : <p role="status">Loading template…</p>}
-    {onUse && <Button tone="primary" disabled={content === undefined} onClick={onUse}>Use template</Button>}
-  </Dialog>;
+
+  return (
+    <Dialog title={item.title} onClose={onClose} className="template-preview-dialog">
+      <div className="template-preview-head-meta mb-3">
+        <div className="flex flex-wrap items-center gap-2 mb-1.5 text-xs">
+          <span className="font-bold text-[var(--ink)]">
+            {templateKindLabels[item.kind] ?? item.kind}
+          </span>
+          <span aria-hidden="true" className="muted">·</span>
+          <span className="font-semibold text-[var(--accent-ink)]">
+            Formatted layout · Instant preview
+          </span>
+        </div>
+        {item.inputs && <p className="muted text-xs">{item.inputs}</p>}
+      </div>
+
+      {content !== undefined ? (
+        <div className="template-preview-viewport max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--line)] p-2 mb-4 bg-[var(--soft)]/30">
+          <DocumentPreviewRenderer content={content} variant="paper" kindLabel={templateKindLabels[item.kind] ?? item.kind} />
+        </div>
+      ) : failed ? (
+        <p role="alert" className="status-banner status-banner--error">This template could not be loaded. Close the preview and try again.</p>
+      ) : (
+        <p role="status" className="muted text-sm py-8 text-center">Loading formatted template…</p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--line)]">
+        <p className="text-xs muted">Exports directly into clean branded PDF upon approval.</p>
+        <div className="flex items-center gap-2">
+          <Button onClick={onClose}>Close preview</Button>
+          {onUse && (
+            <Button tone="primary" disabled={content === undefined} onClick={() => content !== undefined && onUse(content)}>
+              Use template
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
 }
 
 export function TemplateClient({ workspaceId }: { workspaceId: string }) {

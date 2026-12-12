@@ -1,42 +1,164 @@
 [
   {
     "id": "builtin-client-onboarding",
-    "title": "Client onboarding SOP",
+    "title": "Client Onboarding & Project Kickoff SOP",
     "kind": "sop",
-    "content": "Goal and scope\nGive [Client name] a clear start and agree on how the team will work together.\n\nBefore you start\nReview the signed agreement. Confirm the client's main contact and the team member who owns onboarding.\n\nSteps\n1. Ask the client to confirm their goals and preferred contact method.\n2. Agree on what the client will share and how to transfer it securely.\n3. Schedule a kickoff and send the agenda.\n4. Record the agreed actions, owners, and due dates.\n\nIf something goes wrong\nIf access or information is missing, tell the client what is needed and agree on a new date.\n\nChecklist\nConfirm contacts, access, the kickoff date, and the next action.",
-    "description": "Give each new client a clear start.",
-    "inputs": "Choose the client and record the kickoff date, contacts, and owners."
-  },
-  {
-    "id": "builtin-employee-onboarding",
-    "title": "Employee onboarding",
-    "kind": "sop",
-    "description": "Plan an employee’s first week.",
-    "inputs": "Add the role, start date, and onboarding owner.",
-    "content": "Before day one\nConfirm accounts, equipment, and training access.\n\nFirst week\nIntroduce the team and set first-week goals.\n\nFollow-up\nRecord open questions and schedule a check-in."
-  },
-  {
-    "id": "builtin-quality-review",
-    "title": "Quality review checklist",
-    "kind": "qa-checklist",
-    "description": "Catch issues before handing off work.",
-    "inputs": "Add the reviewer and acceptance criteria.",
-    "content": "Review criteria\nCheck completeness, accuracy, and required approvals.\n\nFindings\nRecord each issue, its owner, and the due date.\n\nSign-off\nConfirm fixes before handoff."
+    "category": "client-ops",
+    "description": "Structured 14-day transition, technical access checklist, RACI matrix, and kickoff call agenda.",
+    "inputs": "Select a client profile to substitute [Client name], and assign the account manager and technical lead.",
+    "content": "# Client Onboarding & Project Kickoff SOP\n\n**Department:** Client Operations & Account Management\n**Audience:** Account Managers, Technical Leads, Project Managers\n**Review cycle:** Semi-annually\n**Effective date:** 2026-01-15\n\n---\n\n## 1. Goal & Strategic Purpose\nEstablish a repeatable, zero-friction onboarding journey for [Client name]. This procedure aligns communication cadences, verifies technical prerequisites, secures ad and analytics access, and locks in the 90-day deliverables without scope ambiguity.\n\n## 2. Prerequisites & Technical Access Checklist\nEnsure all administrative prerequisites are secured within 72 hours of contract execution:\n\n- [ ] Signed Master Services Agreement (MSA) and Statement of Work (SOW) archived.\n- [ ] Client intake questionnaire received and reviewed.\n- [ ] Google Tag Manager (GTM) container access granted with Admin or Publish privileges.\n- [ ] Google Analytics 4 (GA4) property access granted with Administrator rights.\n- [ ] Meta Business Suite / Ad Account partner access confirmed.\n- [ ] Google Ads MCC linked and billing profile verified.\n- [ ] Brand kit received: Vector logos (SVG/AI), color palette hex codes, and typography guidelines.\n\n## 3. 14-Day Timeline & RACI Matrix\n\n| Day | Milestone | Responsible | Accountable | Consulted |\n| --- | --- | --- | --- | --- |\n| Day 1 | Welcome email & intake form sent | Account Manager | Operations Lead | Client Contact |\n| Day 3 | Access audit & asset verification | Technical Lead | Account Manager | Client IT Team |\n| Day 5 | Strategy brief & market audit | Lead Strategist | Account Manager | Creative Lead |\n| Day 7 | Formal 60-Minute Kickoff Meeting | Account Manager | Client Executive | Strategy Team |\n| Day 10 | 90-Day Roadmap & SLA sign-off | Account Manager | Operations Lead | Client Contact |\n| Day 14 | Sprint 1 execution begins | Delivery Team | Account Manager | Client Contact |\n\n## 4. 60-Minute Kickoff Meeting Agenda\n1. **Executive Welcome & Introductions (10 mins):** Review core stakeholders, roles, and escalation paths.\n2. **Business Goals & North Star KPIs (15 mins):** Reiterate quarterly conversion, revenue, and efficiency targets.\n3. **Communication Protocol & Cadence (10 mins):** Establish primary channels (Slack Connect vs. Email) and bi-weekly sync schedules.\n4. **Technical & Creative Prerequisites (15 mins):** Address outstanding logins, tracking pixels, or creative assets.\n5. **Next Steps & Immediate Action Items (10 mins):** Assign deliverables, owners, and due dates before adjourning.\n\n## 5. Escalation & Quality Gate Checks\n- [ ] No ad campaigns or client-facing work may commence without confirmed 2FA on all shared credentials.\n- [ ] All client credentials must reside exclusively in 1Password or Bitwarden vaults, never in chat or email.\n- [ ] Kickoff meeting notes and agreed action items must be sent to [Client name] within 24 hours of call completion."
   },
   {
     "id": "builtin-client-performance",
-    "title": "Monthly client performance report",
+    "title": "Monthly Client Performance & ROI Report",
     "kind": "report",
-    "description": "Explain progress and agree on next steps.",
-    "inputs": "Add the reporting period and tracked metrics such as conversions or revenue. ScribeOps calculates absolute and percentage changes from comparison data.",
-    "content": "Summary\nSummarize performance for [Client name].\n\nMeasured results\nImport the current and comparison periods and review the table.\n\nNext steps\nAssign actions, owners, and due dates."
+    "category": "reporting",
+    "description": "Executive narrative, period-over-period KPI table, channel analysis, and next-month strategic roadmap.",
+    "inputs": "Populate [Client name], reporting timeframe, and core performance figures for instant client review.",
+    "content": "# Monthly Client Performance & ROI Report\n\n**Client:** [Client name]\n**Reporting period:** Monthly Performance Review\n**Prepared by:** Performance Marketing & Analytics Team\n**Status:** Approved for Client Presentation\n\n---\n\n## Executive Summary\nDuring this reporting period, performance campaigns for [Client name] achieved strong momentum across paid acquisition and organic channels. Optimizations to targeting audiences and high-intent creative refresh cycles reduced overall acquisition costs while driving qualified transaction volume.\n\n## Core Metrics & Period-over-Period Performance\n\n| Metric | Current Period | Previous Period | Change | Target Status |\n| --- | --- | --- | --- | --- |\n| Total Ad Spend | $14,250 | $13,800 | +3.26% | On Target |\n| Qualified Leads (MQL) | 482 | 410 | +17.56% | Exceeded Target |\n| Cost Per Acquisition (CPA) | $29.56 | $33.66 | -12.18% | Favorable (15% below ceiling) |\n| Return on Ad Spend (ROAS) | 4.82x | 4.15x | +16.14% | Outperforming Benchmark |\n| Overall Conversion Rate | 3.84% | 3.22% | +0.62% | Healthy Growth |\n\n## Channel Breakdown & Strategic Insights\n- **Paid Search (Google Ads):** Non-brand keyword efficiency improved following negative keyword pruning. Search impression share in core commercial terms held steady at 78%.\n- **Paid Social (Meta & LinkedIn):** The Week 2 video creative test delivered a 24% lower Cost Per Click (CPC) compared to static carousel units.\n- **Conversion Rate Optimization:** Post-click landing page load time dropped from 3.2s to 1.4s, directly driving an uplift in completed form fills.\n\n## Strategic Recommendations for Next Period\n1. **Scale Winning Creatives:** Allocate 20% additional budget to top-performing user-generated video variations.\n2. **Funnel A/B Testing:** Launch multivariate test on checkout page form fields to further decrease cart abandonment.\n3. **Enhanced Attribution:** Finalize offline CRM revenue sync to feed closed-won contract values back into algorithmic bidding models."
+  },
+  {
+    "id": "builtin-campaign-qa",
+    "title": "Paid Media & Campaign Pre-Flight QA Checklist",
+    "kind": "qa-checklist",
+    "category": "qa",
+    "description": "Verify tracking pixels, UTM syntax, budget caps, creative dimensions, and stakeholder sign-offs before launch.",
+    "inputs": "Assign the media buyer, target go-live date, and spend limits to safeguard live campaign execution.",
+    "content": "# Paid Media & Campaign Pre-Flight QA Checklist\n\n**Department:** Media Buying & Growth Marketing\n**Target client:** [Client name]\n**Audit standard:** Zero-tolerance spend error gate\n**Sign-off required:** Second-pair-of-eyes peer review\n\n---\n\n## 1. Tracking & Attribution Verification\n- [ ] Google Tag Assistant confirms GTM container is live with zero unhandled exceptions.\n- [ ] Meta Pixel Helper and LinkedIn Insight Tag confirm pageview and conversion event firing.\n- [ ] UTM parameters strictly follow agency naming conventions:\n  `utm_source=[channel]&utm_medium=[format]&utm_campaign=[campaign_name]&utm_content=[creative_id]`\n- [ ] Test form submission or test checkout verified in GA4 Realtime and client CRM.\n\n## 2. Creative & Copy Quality Gate\n- [ ] Primary text, headlines, and descriptions proofread for typos, currency symbols, and pricing accuracy.\n- [ ] Image and video assets rendered in required native aspect ratios (1:1 feed, 9:16 story/reels, 16:9 landscape).\n- [ ] Call-to-action (CTA) button destination URL opens the correct SSL-secured landing page.\n- [ ] Required promotional terms, legal disclaimers, or copyright notices are clearly visible.\n\n## 3. Budget, Bidding & Audience Targeting Matrix\n\n| Check Item | Verified Setting | Sign-off Initials |\n| --- | --- | --- |\n| Daily / Lifetime Spend Cap | Verified against signed SOW limits | [ ] |\n| Geographic Radius / Locations | Excluded non-service territories | [ ] |\n| Language Targeting | Primary language verified | [ ] |\n| Demographic Constraints | Age/gender restrictions aligned with policy | [ ] |\n| Audience Exclusions | Existing customers excluded from prospecting | [ ] |\n\n## 4. Final Handoff & Launch Authorization\n- [ ] Campaign scheduled with explicit start date, end date, and dayparting schedule.\n- [ ] Peer reviewer confirmed all settings independently.\n- [ ] Written launch authorization from [Client name] archived in project ticket."
+  },
+  {
+    "id": "builtin-employee-onboarding",
+    "title": "Account Manager 30-Day Onboarding & Training Plan",
+    "kind": "training-guide",
+    "category": "team",
+    "description": "Week-by-week ramp plan for client account managers covering tooling, shadowing, mock reporting, and solo client syncs.",
+    "inputs": "Specify employee name, start date, assigned client accounts including [Client name], and appointed mentor.",
+    "content": "# Account Manager 30-Day Onboarding & Training Plan\n\n**Role:** Account Manager (Client Services)\n**Department:** Client Operations & Delivery\n**Mentor / Buddy:** Senior Account Director\n**Milestone period:** Days 1 through 30\n\n---\n\n## Week 1: Systems Mastery & Agency Standards\n- [ ] Configure workstation with password manager, Slack, project management board, and ScribeOps workspace.\n- [ ] Complete agency security briefing: NDA enforcement, 2FA mandates, and zero-trust data protection.\n- [ ] Review agency style guide, brand guidelines, and client communication standards.\n- [ ] Shadow 3 client status calls with appointed mentor.\n\n## Week 2: Client Immersion & Tool Proficiency\n- [ ] Review historical reports, SOW deliverables, and Business Memory profiles for accounts including [Client name].\n- [ ] Build a mock monthly client report in ScribeOps and complete review with mentor.\n- [ ] Conduct live walkthrough of the Campaign Pre-Flight QA Checklist.\n- [ ] Co-draft weekly status update emails for mentor review.\n\n## Weeks 3-4: Solo Handoff & Independent Management\n\n| Week | Core Competency Milestone | Evaluator | Sign-off Date |\n| --- | --- | --- | --- |\n| Week 3 | Lead bi-weekly client sync under mentor observation | Mentor | [ ] |\n| Week 3 | Resolve simulated client scope request or revision | Operations Lead | [ ] |\n| Week 4 | Deliver independent monthly performance review | Department Head | [ ] |\n| Week 4 | 30-Day performance milestone & mutual feedback review | People Operations | [ ] |\n\n## 30-Day Success Criteria\n- Demonstrates proficiency with ScribeOps document workflows, client report creation, and PDF delivery.\n- Proactively manages client expectation timelines with zero uncommunicated deadlines.\n- Maintains positive stakeholder feedback in 30-day initial check-in."
   },
   {
     "id": "builtin-project-handover",
-    "title": "Project handover",
+    "title": "Client Offboarding & Account Handover SOP",
     "kind": "sop",
-    "description": "Transfer ownership with clear next steps.",
-    "inputs": "Add the receiving owner, handover date, and open work.",
-    "content": "Scope\nSummarize the project and delivered work.\n\nAccess and ownership\nConfirm who owns each deliverable and how they access it.\n\nOpen items\nList outstanding decisions, owners, and dates.\n\nAcceptance\nAsk the receiving owner to confirm the handover."
+    "category": "client-ops",
+    "description": "Orderly client offboarding, credential deprovisioning, final asset archiving, and exit feedback.",
+    "inputs": "Record offboarding date, asset transfer owners, and client wrap-up communication.",
+    "content": "# Client Offboarding & Account Handover SOP\n\n**Department:** Client Services & Finance\n**Audience:** Account Directors, Technical Leads, Finance Managers\n**Classification:** Confidential & Operational\n**Target client:** [Client name]\n\n---\n\n## 1. Objective & Notice Protocol\nEnsure an orderly, professional conclusion of services for [Client name]. This procedure guarantees that client assets and accounts are safely transferred back, sensitive access is de-provisioned, final billings are settled, and agency archives remain compliant with contractual data retention rules.\n\n## 2. Deprovisioning & Asset Transfer Checklist\n\n| Asset Category | Action Required | Responsible | Completed Date |\n| --- | --- | --- | --- |\n| Ad Accounts | Transfer primary ownership or remove agency partner access | Technical Lead | [ ] |\n| Tracking Tags & GA4 | Revoke agency service accounts from GTM & GA4 | Media Buyer | [ ] |\n| Creative Assets | Export raw production files (.psd, .fig, .mp4) to secure drive | Creative Lead | [ ] |\n| Credentials & Keys | Purge credentials from agency password vaults | Account Manager | [ ] |\n| Final Billing | Reconcile final ad spend, billable hours, and retainer invoices | Finance Manager | [ ] |\n\n## 3. Communication Macro & Final Delivery Notice\nSend standardized conclusion notice to [Client name] containing:\n1. Confirmation of final handover date and completed asset transfers.\n2. Statement of account showing settled invoices and zero remaining liabilities.\n3. Notice of 30-day data retention timeline prior to secure archive purge.\n4. Invitation for executive leadership exit interview."
+  },
+  {
+    "id": "builtin-quality-review",
+    "title": "Creative Asset & Copy QA Checklist",
+    "kind": "qa-checklist",
+    "category": "qa",
+    "description": "Pre-delivery checklist for ad creatives, copywriting, brand guideline compliance, and WCAG accessibility.",
+    "inputs": "Specify client brand kit, assigned copywriter, and art director for creative sign-off.",
+    "content": "# Creative Asset & Copy QA Checklist\n\n**Department:** Creative & Content Strategy\n**Reviewer:** Art Director / Lead Copywriter\n**Target client:** [Client name]\n**Deliverable type:** Campaign Ad Creatives & Landing Page Copy\n\n---\n\n## 1. Visual & Graphic Design Gate\n- [ ] Color values strictly match official client hex codes in brand guidelines.\n- [ ] Typography follows approved brand font weights and sizing hierarchy.\n- [ ] Text contrast meets WCAG 2.2 AA minimum ratio (4.5:1 for body copy, 3:1 for large text).\n- [ ] Platform safe zones respected: key typography and logos are clear of native app UI overlays.\n- [ ] File compression optimized without noticeable visual artifacts.\n\n## 2. Copy & Messaging Standards\n- [ ] Headline communicates an immediate, quantifiable benefit.\n- [ ] Body copy is free of spelling errors, grammatical mistakes, or awkward syntax.\n- [ ] Call-to-action (CTA) is action-oriented, concise, and matches landing page intent.\n- [ ] Mandatory legal disclaimers, terms, and trademarks are correctly formatted.\n\n## 3. Review & Approval Matrix\n\n| Review Stage | Designee | Verdict | Approval Date |\n| --- | --- | --- | --- |\n| Copy Polish | Senior Copywriter | Approved | [ ] |\n| Visual & Layout QA | Art Director | Approved | [ ] |\n| Client Brand Alignment | Account Manager | Approved | [ ] |"
+  },
+  {
+    "id": "builtin-incident-triage",
+    "title": "Critical Incident & Client Outage Triage SOP",
+    "kind": "work-instruction",
+    "category": "client-ops",
+    "description": "P1-P4 emergency response protocol for tracking outages, website downtime, or broken lead forms during active spend.",
+    "inputs": "Define severity level, affected client [Client name], lead incident commander, and communication channels.",
+    "content": "# Critical Incident & Client Outage Triage SOP\n\n**Department:** Engineering & Client Operations\n**Target client:** [Client name]\n**Severity Matrix:** P1 (Critical Outage) to P4 (Minor Anomaly)\n**SLA Target:** < 15 min initial response for P1\n\n---\n\n## 1. Incident Severity Definitions\n- **P1 - Critical:** Client website down, tracking pixel broken with active ad spend >$500/hr, or security compromise.\n- **P2 - Major:** Primary conversion funnel impaired; partial degradation on core landing page.\n- **P3 - Moderate:** Reporting discrepancy or non-blocking analytics data delay.\n- **P4 - Minor:** Cosmetic UI inconsistency or minor copy error.\n\n## 2. Immediate Containment Procedure (P1 / P2)\n1. **Pause Ad Spend Immediately:** If tracking or destination URLs fail, pause all active campaigns in Google/Meta within 5 minutes to prevent wasted budget.\n2. **Open Incident Channel:** Create dedicated Slack channel `#incident-YYYYMMDD-[client]` and assign an Incident Commander.\n3. **Proactive Client Notification:** Notify [Client name] within 15 minutes before they discover the anomaly themselves.\n\n## 3. Post-Mortem & Corrective Action Plan\nConduct a root-cause retrospective within 24 hours of incident resolution. Document exact timeline, root cause, remediation steps, and preventative guardrails to ensure zero recurrence."
+  },
+  {
+    "id": "builtin-client-nda-policy",
+    "title": "Client Confidentiality & Remote Security Policy",
+    "kind": "policy",
+    "category": "team",
+    "description": "Mandatory security standards for handling client PII, ad account credentials, confidential briefs, and device hardening.",
+    "inputs": "Applicable to all staff and contractors working with agency client accounts.",
+    "content": "# Client Confidentiality & Remote Security Policy\n\n**Scope:** All Employees, Retained Specialists & Contractors\n**Target accounts:** All Agency Clients including [Client name]\n**Effective Date:** 2026-01-01\n**Compliance Officer:** Operations & Legal Lead\n\n---\n\n## 1. Policy Purpose & Non-Negotiable Standards\nProtect proprietary client data, financial metrics, unpublished marketing campaigns, and customer PII for all clients including [Client name]. Compliance with this policy is mandatory.\n\n## 2. Technical Security Mandates\n- [ ] Two-Factor Authentication (2FA) is mandatory on all Google, Meta, Slack, and ScribeOps accounts.\n- [ ] Agency-approved password managers (1Password / Bitwarden) must be used for all credential storage. No passwords in plaintext files, emails, or chat channels.\n- [ ] No local unencrypted storage of customer PII or raw transaction logs on personal machines.\n- [ ] Screen locking is mandatory after 2 minutes of workstation inactivity.\n\n## 3. Incident Reporting Protocol\nAny lost device, suspicious login alert, or accidental disclosure of client data must be reported immediately to security@scribeops.local within 60 minutes."
+  },
+  {
+    "id": "builtin-monthly-sprint-sop",
+    "title": "Monthly Campaign Optimization & Retainer Sprint SOP",
+    "kind": "sop",
+    "category": "client-ops",
+    "description": "Repeatable monthly optimization cadence covering budget pacing, search term audits, creative fatigue rotation, and client syncs.",
+    "inputs": "Set [Client name], sprint lead, primary channels, and review cadence.",
+    "content": "# Monthly Campaign Optimization & Retainer Sprint SOP\n\n**Department:** Growth & Paid Media Operations\n**Target client:** [Client name]\n**Sprint Lead:** Account Strategist\n**Review cycle:** Monthly Sprint Cadence\n**Effective date:** 2026-01-15\n\n---\n\n## 1. Sprint Purpose & Focus\nStandardize the recurring monthly optimization loop for [Client name] across [Primary channels] so account teams proactively control wasted spend, refresh fatiguing creative, and prepare actionable insights ahead of the client review call.\n\n## 2. Monthly Optimization Sequence\n1. **Week 1 — Budget Pacing & Conversion Sanity Check:** Confirm daily caps align with signed monthly retainer goals and verify pixel/conversion firing in analytics.\n2. **Week 2 — Search Term & Placement Pruning:** Exclude low-intent queries and underperforming ad placements based on trailing performance trends.\n3. **Week 3 — Creative Refresh & Landing Page Test:** Rotate top-fatiguing ad variations and review conversion flow friction with the creative lead.\n4. **Week 4 — Client Performance Synthesis:** Export final channel metrics and publish the monthly performance deck ahead of the executive sync.\n\n## 3. Sprint Deliverable Gate\n- [ ] Account budget pacing matches signed allocation with zero unauthorized overspend.\n- [ ] Optimization log updated for [Client name] with rationale for paused assets and new tests.\n- [ ] Next-month priority backlog confirmed during final internal QA review."
+  },
+  {
+    "id": "builtin-weekly-status-report",
+    "title": "Weekly Executive Status & Pipeline Report",
+    "kind": "report",
+    "category": "reporting",
+    "description": "Concise weekly scorecard highlighting completed deliverables, live funnel figures, risks, and upcoming milestones.",
+    "inputs": "Enter [Client name], week window, account lead, and optional uploaded or manual metrics.",
+    "content": "# Weekly Executive Status & Pipeline Report\n\n**Client:** [Client name]\n**Reporting period:** Weekly Executive Sync\n**Prepared by:** Account Management & Delivery Team\n**Primary Focus:** Weekly pipeline momentum & deliverable blockers\n\n---\n\n## Executive Summary\nThis weekly brief outlines completed campaign deliverables, verified pipeline metrics, and active risk mitigations for [Client name]. Priorities remain focused on maintaining steady acquisition velocity and unblocking upcoming creative tests.\n\n## Core Metrics & Period-over-Period Performance\n\n| Metric | Current Period | Previous Period | Change | Target Status |\n| --- | --- | --- | --- | --- |\n| Website clicks | — | — | — | Awaiting data |\n| Qualified leads | — | — | — | Awaiting data |\n\n## Completed Deliverables & Open Items\n- **Completed:** Audited active campaign targeting exclusions and published refreshed creative variants.\n- **In Progress:** Finalizing tracking validation and upcoming landing page headline split test.\n- **Client Action Needed:** Confirm creative sign-off for next week's scheduled launch window.\n\n## Priorities for Next Week\n1. Monitor early pacing and conversion signal on newly deployed campaigns.\n2. Review lead quality feedback with [Client name] sales stakeholders."
+  },
+  {
+    "id": "builtin-channel-attribution-report",
+    "title": "Channel Attribution & Budget Pacing Report",
+    "kind": "report",
+    "category": "reporting",
+    "description": "Structured pacing and channel-efficiency summary comparing paid search, paid social, and organic conversion share.",
+    "inputs": "Set [Client name], reporting window, strategist name, and verified channel numbers.",
+    "content": "# Channel Attribution & Budget Pacing Report\n\n**Client:** [Client name]\n**Reporting period:** Mid-Quarter Channel Review\n**Prepared by:** Analytics & Media Buying Team\n**Allocation Focus:** Cross-channel spend efficiency & scaling candidates\n\n---\n\n## Executive Summary\nThis attribution review evaluates how budget allocation across search, paid social, and direct landing pages contributed to qualified conversions for [Client name]. Spend shifts follow verified efficiency benchmarks.\n\n## Core Metrics & Period-over-Period Performance\n\n| Metric | Current Period | Previous Period | Change | Target Status |\n| --- | --- | --- | --- | --- |\n| Total Ad Spend | — | — | — | Awaiting data |\n| Cost per acquisition | — | — | — | Awaiting data |\n\n## Channel Efficiency Takeaways\n- **High-Intent Paid Search:** Capturing bottom-of-funnel demand while trimming broad non-converting search terms.\n- **Paid Social Prospecting:** Driving upper-funnel awareness and assisted conversions ahead of retargeting windows.\n- **Attribution Integrity:** Comparing platform-reported conversions against CRM-qualified pipeline records.\n\n## Budget Pacing Adjustments\n1. Reallocate under-paced test spend toward highest-converting campaigns once QA checks clear.\n2. Maintain strict daily spend guardrails across experimental audiences."
+  },
+  {
+    "id": "builtin-landing-page-qa",
+    "title": "Landing Page & Conversion Tracking QA Checklist",
+    "kind": "qa-checklist",
+    "category": "qa",
+    "description": "Mobile responsiveness, form validation, thank-you page redirect, UTM retention, and Core Web Vitals pre-launch gate.",
+    "inputs": "Specify [Client name], destination URL slug, QA owner, and primary conversion event.",
+    "content": "# Landing Page & Conversion Tracking QA Checklist\n\n**Department:** Web Production & Analytics\n**Target client:** [Client name]\n**Page / Funnel Slug:** [Landing page URL]\n**Reviewer:** QA & Analytics Lead\n\n---\n\n## 1. Functionality & Mobile Reflow Gate\n- [ ] Page renders cleanly at desktop, tablet, and narrow mobile widths without horizontal overflow.\n- [ ] Every CTA button scrolls smoothly or routes to the active lead/booking form.\n- [ ] Inline form error messages are visible, clear, and accessible by keyboard alone.\n- [ ] Legal privacy links, phone numbers, and location details match approved [Client name] copy.\n\n## 2. Tracking & Form Routing Verification\n- [ ] Form submission triggers [Primary event name] cleanly in tag debugger without duplicate fires.\n- [ ] Hidden UTM fields capture `utm_source`, `utm_medium`, and `utm_campaign` into the CRM.\n- [ ] Confirmation screen or thank-you page loads cleanly over HTTPS.\n\n## 3. Sign-Off Record\n\n| Check Stage | Owner | Status |\n| --- | --- | --- |\n| Mobile & Accessibility Pass | QA Lead | [ ] |\n| Analytics Event & CRM Test | Analytics Specialist | [ ] |"
+  },
+  {
+    "id": "builtin-tracking-verification",
+    "title": "Pixel, Conversion API & GA4 Tag Verification",
+    "kind": "work-instruction",
+    "category": "client-ops",
+    "description": "Step-by-step technical verification guide to validate GTM triggers, server events, deduplication, and Consent Mode.",
+    "inputs": "Enter [Client name], analytics owner, container reference, and primary conversion goal.",
+    "content": "# Pixel, Conversion API & GA4 Tag Verification\n\n**Department:** Marketing Technology & Analytics\n**Target client:** [Client name]\n**Technical Owner:** Tracking Specialist\n**Target Conversion Goal:** [Primary conversion]\n\n---\n\n## 1. Prerequisites\nConfirm read/publish rights in Google Tag Manager and event-testing access inside [Client name] analytics properties before testing.\n\n## 2. Step-by-Step Verification Instructions\n1. **Launch Tag Preview Mode:** Connect GTM Preview to the live staging or production URL.\n2. **Verify Consent & Base Tags:** Confirm consent banner states block restricted cookies prior to consent and allow pageview tags after opt-in.\n3. **Trigger Test Conversion:** Complete a synthetic test submission for [Primary conversion] using a clearly marked QA test email.\n4. **Inspect Event Deduplication:** Verify browser pixel and server-side Conversion API events share a matching `event_id` so conversions are counted once.\n5. **Confirm Downstream Receipt:** Check GA4 Realtime and CRM intake records to confirm test parameters arrived intact.\n\n## 3. Documentation & Handoff\n- [ ] Capture screenshot proof of clean tag firing and attach to the client launch ticket.\n- [ ] Publish container version with concise change summary."
+  },
+  {
+    "id": "builtin-ad-account-setup",
+    "title": "New Ad Account Billing & Security Hardening Setup",
+    "kind": "work-instruction",
+    "category": "client-ops",
+    "description": "Step-by-step procedure for linking business manager partner IDs, verifying 2FA, setting spend limits, and configuring billing alerts.",
+    "inputs": "Set [Client name], platform scope, security owner, and approved alert contact.",
+    "content": "# New Ad Account Billing & Security Hardening Setup\n\n**Department:** Paid Media Operations\n**Target client:** [Client name]\n**Platforms Covered:** [Ad platforms]\n**Setup Owner:** Media Operations Specialist\n\n---\n\n## 1. Partner Access & Ownership Hygiene\nNever request or share personal admin logins. Always connect agency partner seats through official Business Manager / MCC links owned directly by [Client name].\n\n## 2. Step-by-Step Hardening Sequence\n1. **Confirm Business Ownership:** Verify the client legal entity owns the primary ad account and billing profile.\n2. **Enforce 2FA Across Users:** Confirm two-factor authentication is mandatory at the Business Manager organization level.\n3. **Connect Client Payment Method:** Verify the active billing card or invoicing threshold under [Client name] without agency-backed temporary cards.\n4. **Configure Spend & Billing Alerts:** Enable threshold notifications and daily spend circuit-breakers routed to [Alert contact].\n5. **Audit Inactive Seats:** Remove former contractors, legacy apps, and unused pixel shares prior to campaign activation.\n\n## 3. Final Verification\n- [ ] Partner permissions scoped strictly to Campaign / Analyst level needed for daily execution.\n- [ ] Recovery email and backup admins documented securely inside team vault."
+  },
+  {
+    "id": "builtin-reporting-audit-drill",
+    "title": "Paid Search & Social Account Audit Practicum Guide",
+    "kind": "training-guide",
+    "category": "team",
+    "description": "Hands-on training checklist teaching new specialists how to diagnose wasted spend, tracking gaps, and landing page friction.",
+    "inputs": "Specify trainee name, mentor, practice account ([Client name]), and target audit focus.",
+    "content": "# Paid Search & Social Account Audit Practicum Guide\n\n**Department:** Paid Media & Analytics Training\n**Practice Client:** [Client name]\n**Mentor / Evaluator:** Senior Strategist\n**Training Focus:** Account diagnostic & executive summary writing\n\n---\n\n## 1. Learning Objectives\nTrain new media buyers to audit an active acquisition account systematically without breaking live settings, separating real signal changes from reporting noise.\n\n## 2. Practicum Exercises\n1. **Tracking Sanity Audit:** Verify primary conversion actions are deduped and micro-conversions are excluded from automated bidding optimization.\n2. **Wasted Spend Inspection:** Review trailing search terms, audience overlap, and geo settings to surface at least three concrete savings opportunities for [Client name].\n3. **Creative Fatigue Check:** Identify frequency trends and hook-rate drops across active ad sets.\n4. **Draft Action Summary:** Compile findings into plain-English client recommendations backed by exported numbers.\n\n## 3. Mentor Evaluation Rubric\n- [ ] Findings cite exact verified figures without guessing missing numbers.\n- [ ] Recommendations are prioritized cleanly by effort and business impact."
+  },
+  {
+    "id": "builtin-client-comms-playbook",
+    "title": "Client Call & Weekly Status Playbook",
+    "kind": "training-guide",
+    "category": "team",
+    "description": "Practical training guide for leading structured client status calls, framing tough metric dips transparently, and logging next steps.",
+    "inputs": "Set team role, coach/director, sample client ([Client name]), and primary sync channel.",
+    "content": "# Client Call & Weekly Status Playbook\n\n**Department:** Client Services & Account Management\n**Reference Account:** [Client name]\n**Mentor / Coach:** Account Director\n**Primary Channel:** [Communication channel]\n\n---\n\n## 1. Core Principles\nClients stay confident when account teams lead calls with clear outcomes, honest explanations when metrics dip, and unambiguous ownership of next steps.\n\n## 2. Five-Part Call Agenda\n1. **Lead With Outcomes:** Open with headline wins and verified KPI changes before diving into task lists.\n2. **Own Variance Early:** If performance dipped, present root cause + active remediation plan immediately.\n3. **Review Deliverables Shipped:** Walk through live creative, landing page, or SOP milestones completed.\n4. **Confirm Client Dependencies:** Highlight any approvals or assets needed from [Client name] with clear owners.\n5. **Send Written Recap:** Post concise bullet summary and next actions in [Communication channel] within the same business day.\n\n## 3. Practice Sign-Off\n- [ ] New hire shadows and co-runs a structured call summary with mentor feedback before leading solo syncs."
+  },
+  {
+    "id": "builtin-ad-spend-policy",
+    "title": "Ad Spend Approval & Budget Guardrails Policy",
+    "kind": "policy",
+    "category": "team",
+    "description": "Mandatory approval rules before increasing daily budgets, launching net-new campaigns, or modifying bidding caps on client accounts.",
+    "inputs": "Set account scope ([Client name]), finance/ops approver, effective date, and escalation contact.",
+    "content": "# Ad Spend Approval & Budget Guardrails Policy\n\n**Scope:** All Media Buyers, Account Managers & Strategists\n**Target accounts:** All Managed Accounts including [Client name]\n**Effective Date:** 2026-01-01\n**Policy Owner:** Head of Operations & Finance\n\n---\n\n## 1. Core Spending Mandate\nNo paid campaign budget may exceed the client's signed Statement of Work or written email authorization for [Client name]. Verbal or Slack assumptions are never valid spend authorizations.\n\n## 2. Mandatory Pre-Launch Controls\n- [ ] Written client sign-off for monthly budget total archived before campaign activation.\n- [ ] Second team member verifies daily budget math, currency code, and campaign end-date cap using Pre-Flight QA Checklist.\n- [ ] Automated platform spend rules / budget alerts active prior to publishing ads.\n\n## 3. Variance & Escalation Protocol\nIf pacing trends above target trajectory or an unapproved spend anomaly occurs, pause affected ad sets immediately and escalate to [Escalation contact] with exact current platform spend records."
+  },
+  {
+    "id": "builtin-client-sla-policy",
+    "title": "Client SLA & Communication Response Policy",
+    "kind": "policy",
+    "category": "team",
+    "description": "Standard response-time expectations, urgent issue escalation paths, out-of-hours boundaries, and formal approval rules.",
+    "inputs": "Enter covered accounts ([Client name]), compliance/service lead, escalation email, and effective date.",
+    "content": "# Client SLA & Communication Response Policy\n\n**Scope:** All Client-Facing Staff & Retained Specialists\n**Covered Accounts:** All Retained Clients including [Client name]\n**Effective Date:** 2026-01-01\n**Service Owner:** Client Operations Lead\n\n---\n\n## 1. Communication Standards\nClear, predictable communication keeps expectations aligned across [Client name] and internal delivery teams. All official approvals and scope updates must be documented in writing.\n\n## 2. Channel & Escalation Guidelines\n- **Standard Inquiries:** Acknowledge routine emails and shared channel requests promptly during core business hours with a clear expected resolution window.\n- **Critical Live Issues:** Tracking failures, broken checkout forms, or unauthorized spend alerts escalate immediately through the incident protocol.\n- **Scope Changes:** Out-of-scope requests require documented scope sign-off before engineering or creative time is scheduled.\n\n## 3. Escalation Contact\nUnresolved client escalations or urgent coverage gaps must be routed immediately to [Escalation email] so backup owners can step in seamlessly."
   }
 ]

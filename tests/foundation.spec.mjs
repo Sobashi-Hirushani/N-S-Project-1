@@ -81,10 +81,10 @@ test('mobile keyboard navigation, route focus and history', async ({ page }) => 
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await page.keyboard.press('Enter');
-  await drawer.getByRole('link', { name: 'SOP Generator' }).click();
+  await drawer.getByRole('link', { name: 'Create Document' }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole('main')).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Planned feature' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to create your own' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Welcome back, Elena' })).toBeVisible();
 });

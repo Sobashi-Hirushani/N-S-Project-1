@@ -44,9 +44,9 @@ export const helpGroups = [
       {
         title: 'Create a standard operating procedure (SOP)',
         steps: [
-          'Choose Create Document and select Standard operating procedure (or another guide type).',
-          'Pick a quick-start industry template or enter your process name, department, and target role.',
-          'Review the generated steps, make edits directly, and save the draft for team review.',
+          'Choose Create Document (or Browse templates) and select Standard operating procedure (or another document type).',
+          'Pick a ready-made starter template or start a Blank document with just a title and short description.',
+          'Fill in your key details or click Fill the rest with AI, then save a draft or export PDF.',
         ],
       },
       {
@@ -60,9 +60,9 @@ export const helpGroups = [
       {
         title: 'Build a document without external AI',
         steps: [
-          'Choose a built-in starter template when creating a new document.',
-          'Fill in your steps and notes manually in the editor.',
-          'Save and approve directly inside your workspace without sending notes externally.',
+          'Choose any starter template or Blank document when creating a new document.',
+          'Fill in the form fields manually with real-time Markdown preview.',
+          'Save a draft or export PDF directly inside your workspace without sending notes externally.',
         ],
       },
     ],
@@ -75,9 +75,9 @@ export const helpGroups = [
       {
         title: 'Upload report metrics',
         steps: [
-          'Start a new Client report from Create Document.',
-          'Select a CSV, values-only XLSX spreadsheet, or selectable-text PDF file.',
-          'Confirm column names and values look right before generating the report.',
+          'Start a new Client report from Create Document or Overview and pick any report template or Blank Client report.',
+          'Upload a CSV, values-only XLSX spreadsheet, or selectable-text PDF file—or add metric rows manually.',
+          'Review the code-calculated period changes in the live preview before saving or exporting PDF.',
         ],
       },
       {

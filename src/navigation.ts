@@ -1,6 +1,6 @@
 import {
-  BarChart3, CircleHelp, CreditCard, Database, FilePlus2, Files,
-  LayoutDashboard, PanelsTopLeft, Settings, Sparkles, Users,
+  CircleHelp, CreditCard, Database, FilePlus2, Files,
+  LayoutDashboard, PanelsTopLeft, Settings, Users,
 } from 'lucide-react';
 
 export const navigation = [
@@ -9,9 +9,7 @@ export const navigation = [
     { id: 'create', label: 'Create Document', icon: FilePlus2, future: true },
     { id: 'documents', label: 'All Documents', icon: Files },
   ] },
-  { label: 'Generators', pages: [
-    { id: 'sop', label: 'SOP Generator', icon: Sparkles, future: true },
-    { id: 'reports', label: 'Client Reports', icon: BarChart3, future: true },
+  { label: 'Library', pages: [
     { id: 'templates', label: 'Templates', icon: PanelsTopLeft, future: true },
   ] },
   { label: 'Business', pages: [

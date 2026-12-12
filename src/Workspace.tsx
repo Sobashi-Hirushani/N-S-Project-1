@@ -1,3 +1,4 @@
+import starterTemplates from '../config/starter-templates.json' with { type: 'json' };
 import { documentKindLabels as kinds } from './guides';
 import PublicHeader from './PublicHeader';
 import { sitePath } from './site-path';
@@ -6,9 +7,8 @@ import type { FormEvent } from 'react';
 import { Archive, ArchiveRestore, BookmarkPlus, Check, Copy, Files, Home, Trash2 } from 'lucide-react';
 import { brand } from './brand';
 import Billing from './Billing';
-import DocumentGuide from './DocumentGuide';
 import ClientReport from './ClientReport';
-import { DocumentHistory, SaveTemplateDialog, TemplateLibrary } from './DocumentLibraryTools';
+import { DocumentHistory, SaveTemplateDialog, TemplateLibrary, TypeTemplatePicker } from './DocumentLibraryTools';
 import type { Template } from './DocumentLibraryTools';
 import DocumentReviewView from './DocumentReviewView';
 import type { DocumentBadgeTone, DocumentMoreItem } from './DocumentReviewView';
@@ -19,6 +19,9 @@ import { Button, Dialog, Input, Select, State, Toast } from './ui';
 import { themes, useTheme } from './theme';
 import WorkspaceSearch from './WorkspaceSearch';
 import PasswordInput from './PasswordInput';
+import TemplateFiller from './TemplateFiller';
+import type { FilledDraftSavePayload } from './TemplateFiller';
+import { createBlankTemplate } from './template-filler';
 import { WorkspaceShell } from './WorkspaceShell';
 import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
@@ -54,8 +57,27 @@ function documentRoute(id: string) {
   return '#documents/' + id;
 }
 
+function createRoute(kind?: string | null, templateId?: string | null) {
+  if (!kind) return '#create';
+  if (!templateId) return `#create/${encodeURIComponent(kind)}`;
+  return `#create/${encodeURIComponent(kind)}/${encodeURIComponent(templateId)}`;
+}
+
+function readCreateParams(): { kind: keyof typeof kinds | null; templateId: string | null } {
+  const cleanHash = location.hash.slice(1);
+  if (cleanHash === 'sop') return { kind: 'sop', templateId: null };
+  if (cleanHash === 'reports') return { kind: 'report', templateId: null };
+  const parts = cleanHash.split('/');
+  if (parts[0] !== 'create') return { kind: null, templateId: null };
+  const rawKind = parts[1] ? decodeURIComponent(parts[1]) : '';
+  const validKind = Object.hasOwn(kinds, rawKind) ? (rawKind as keyof typeof kinds) : null;
+  const rawTemplate = parts[2] ? decodeURIComponent(parts[2]) : null;
+  return { kind: validKind, templateId: rawTemplate };
+}
+
 function readWorkspacePage(): WorkspacePage {
   const page = location.hash.slice(1).split('/', 1)[0];
+  if (page === 'sop' || page === 'reports' || page === 'wizard') return 'create';
   return Object.hasOwn(workspacePages, page) ? page as WorkspacePage : 'overview';
 }
 
@@ -169,26 +191,14 @@ function cacheLocalDraft(key: string, draft: LocalDraft | null) {
   } catch { /* In-memory editing still works if browser storage is unavailable. */ }
 }
 
-const wizardFlagKey = (workspaceId: string, documentId: string) =>
-  `scribeops.wizard:${workspaceId}:${documentId}`;
-
-function hasWizardFlag(workspaceId: string, documentId: string): boolean {
+function clearAllLegacyWizardFlags() {
   try {
-    return sessionStorage.getItem(wizardFlagKey(workspaceId, documentId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function setWizardFlag(workspaceId: string, documentId: string) {
-  try {
-    sessionStorage.setItem(wizardFlagKey(workspaceId, documentId), '1');
-  } catch { /* Storage can be unavailable. */ }
-}
-
-function clearWizardFlag(workspaceId: string, documentId: string) {
-  try {
-    sessionStorage.removeItem(wizardFlagKey(workspaceId, documentId));
+    for (let idx = sessionStorage.length - 1; idx >= 0; idx--) {
+      const k = sessionStorage.key(idx);
+      if (k && k.startsWith('scribeops.wizard:')) {
+        sessionStorage.removeItem(k);
+      }
+    }
   } catch { /* Storage can be unavailable. */ }
 }
 
@@ -204,11 +214,13 @@ export default function Workspace() {
   const [page, setPage] = useState(readWorkspacePage);
   const [routeHash, setRouteHash] = useState(() => location.hash);
   const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
-  const [kind, setKind] = useState<keyof typeof kinds>('sop');
+  const [failedTemplateId, setFailedTemplateId] = useState<string | null>(null);
+  const [kind, setKind] = useState<keyof typeof kinds>(() => readCreateParams().kind ?? 'sop');
   const [summary, setSummary] = useState<{ workspaceId: string; counts: DocumentSummary } | null>(null);
   const [summaryFailed, setSummaryFailed] = useState(false);
   const [summaryRetry, setSummaryRetry] = useState(0);
   const [recentlyArchived, setRecentlyArchived] = useState<{ workspaceId: string; id: string; revision: number }>();
+  const [justSavedTemplate, setJustSavedTemplate] = useState<Template | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const main = useRef<HTMLElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -229,7 +241,6 @@ export default function Workspace() {
   const [signinEmail, setSigninEmail] = useState('');
   const [signinPassword, setSigninPassword] = useState('');
   const [dirtyDraftId, setDirtyDraftId] = useState<string | null>(null);
-  const [manualEditorIds, setManualEditorIds] = useState<Record<string, boolean>>({});
   const [editorMode, setEditorMode] = useState<'edit' | 'preview'>('preview');
   const [copiedDocText, setCopiedDocText] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -354,14 +365,44 @@ export default function Workspace() {
   });
 
   useEffect(() => {
+    clearAllLegacyWizardFlags();
+    if (location.hash === '#sop') {
+      location.replace('#create/sop');
+    } else if (location.hash === '#reports') {
+      location.replace('#create/report');
+    } else if (/^#wizard(?:\/|$)/i.test(location.hash)) {
+      location.replace('#create');
+    }
+
     function navigate() {
+      if (location.hash === '#sop') {
+        location.replace('#create/sop');
+        return;
+      }
+      if (location.hash === '#reports') {
+        location.replace('#create/report');
+        return;
+      }
+      if (/^#wizard(?:\/|$)/i.test(location.hash)) {
+        location.replace('#create');
+        return;
+      }
+
       routeChanged.current = true;
       setConfirmDelete(false);
       setHistoryOpen(false);
       setSaveTemplateOpen(false);
+      setJustSavedTemplate(null);
       const nextPage = readWorkspacePage();
       setPage(nextPage);
       setRouteHash(location.hash);
+      if (nextPage === 'create') {
+        const params = readCreateParams();
+        if (params.kind) setKind(params.kind);
+        if (!params.templateId) setSelectedTemplate(null);
+      } else {
+        setSelectedTemplate(null);
+      }
       const docMatch = /^#documents\/([a-f0-9-]{36})$/i.exec(location.hash);
       if (docMatch) {
         openFromHash(docMatch[1]);
@@ -395,6 +436,7 @@ export default function Workspace() {
         setLocalNotice(recoveryNotice(copy, saved));
       } else if (saved) {
         setDraft(saved);
+        if (!saved.content.trim()) setEditorMode('edit');
       }
     }).catch((problem: unknown) => {
       if (active && problem instanceof ApiError && problem.status === 401) clearOfflinePointer();
@@ -440,16 +482,40 @@ export default function Workspace() {
   const trialDays = writeAccess?.id === workspace?.id && writeAccess?.expiry
     ? Math.max(0, Math.ceil((writeAccess.expiry - mountedAt) / 86400000)) : null;
   const canEdit = !readOnly && (workspace?.role === 'owner' || workspace?.role === 'editor');
-  const useSopWizard = Boolean(
-    workspace &&
-      draft &&
-      canEdit &&
-      !draft.archived &&
-      draft.status !== 'approved' &&
-      draft.kind !== 'report' &&
-      !manualEditorIds[draft.id] &&
-      ((!draft.content.trim() && draft.revision === 0) || hasWizardFlag(workspace.id, draft.id)),
-  );
+  const createParams = page === 'create' ? readCreateParams() : { kind: null, templateId: null };
+  const resolvedTemplate = (() => {
+    if (page !== 'create' || !createParams.templateId) return null;
+    const targetKind = createParams.kind ?? kind;
+    const targetId = createParams.templateId;
+    if (selectedTemplate && selectedTemplate.id === targetId && selectedTemplate.content !== undefined) {
+      return selectedTemplate;
+    }
+    if (targetId === `blank-${targetKind}` || targetId.startsWith('blank-') || failedTemplateId === targetId) {
+      return createBlankTemplate(targetKind, kinds[targetKind]);
+    }
+    return (starterTemplates as Template[]).find((item) => item.id === targetId) ?? null;
+  })();
+
+  useEffect(() => {
+    if (!workspace?.id || page !== 'create' || !createParams.templateId || resolvedTemplate) {
+      return;
+    }
+    const targetId = createParams.templateId;
+    let active = true;
+    void api<Template>(`/workspaces/${workspace.id}/templates/${targetId}`)
+      .then((detail) => {
+        if (active) {
+          setFailedTemplateId(null);
+          setSelectedTemplate(detail);
+        }
+      })
+      .catch(() => {
+        if (active) setFailedTemplateId(targetId);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspace?.id, page, createParams.kind, createParams.templateId, kind, resolvedTemplate]);
 
   const workspaceId = workspace?.id;
   useEffect(() => {
@@ -581,27 +647,28 @@ export default function Workspace() {
     if (!navigator.onLine && !recoveryConflict) keepOfflineCopy(next);
   }
 
-  function applyGeneratedText(id: string, content: string) {
-    const current = activeDraft.current;
-    if (current?.id === id) editDocument({ ...current, content });
+  function openTemplateForFill(item: Template) {
+    const resolvedKind = (Object.hasOwn(kinds, item.kind) ? item.kind : 'sop') as keyof typeof kinds;
+    setJustSavedTemplate(null);
+    setKind(resolvedKind);
+    setSelectedTemplate(item);
+    location.hash = createRoute(resolvedKind, item.id);
   }
 
   function openDocument(id: string) {
     void run(async () => {
       const next = await api<Draft>(path + '/documents/' + id);
-      if (workspace && next.content.trim()) {
-        clearWizardFlag(workspace.id, next.id);
-      }
       const copy = workspace && session && canEdit && !next.archived && next.status !== 'approved'
         ? readLocalDraft(draftKey(session.email, workspace.id, id), id) : null;
       const recovered = copy ? { ...next, title: copy.title, content: copy.content } : null;
       const resolved = recovered ?? next;
       editedDocument.current = recovered;
       setDirtyDraftId(recovered ? next.id : null);
-      setEditorMode('preview');
+      setEditorMode(!resolved.content.trim() && canEdit ? 'edit' : 'preview');
       setCopiedDocText(false);
       setHistoryOpen(false);
       setSaveTemplateOpen(false);
+      setJustSavedTemplate(null);
       setAiPrompt('');
       setAiError('');
       setAiUndoStack([]);
@@ -616,7 +683,6 @@ export default function Workspace() {
   }
 
   function closeDocument() {
-    if (workspace && draft) clearWizardFlag(workspace.id, draft.id);
     if (!remoteDraft && !recoveryConflict) clearOfflinePointer();
     setRemoteDraft(null);
     activeDraft.current = null;
@@ -923,6 +989,26 @@ export default function Workspace() {
         </p>
       )}
       <Toast message={message} onDismiss={() => setMessage('')} />
+      {justSavedTemplate && (
+        <div role="status" className="status-banner status-banner--success flex flex-wrap items-center justify-between gap-2 mb-3">
+          <span>Template “{justSavedTemplate.title}” saved to My templates.</span>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              tone="primary"
+              onClick={() => openTemplateForFill(justSavedTemplate)}
+            >
+              Use template
+            </Button>
+            <a
+              className="button button--neutral"
+              href="#templates"
+              onClick={() => setJustSavedTemplate(null)}
+            >
+              View My templates
+            </a>
+          </div>
+        </div>
+      )}
       {recentlyArchived && workspace?.id === recentlyArchived.workspaceId && !readOnly && (
         <div className="mb-3">
           <Button
@@ -1012,25 +1098,7 @@ export default function Workspace() {
         onCreate={(nextKind) => {
           setKind(nextKind);
           setSelectedTemplate(null);
-          if (nextKind !== 'report' && canEdit) {
-            void run(async () => {
-              const created = await api<Draft>(path + '/documents', 'POST', { kind: nextKind, title: `Untitled ${kinds[nextKind] ?? 'Document'}` });
-              await loadWorkspace(workspace.id, workspace.documentPage);
-              setWizardFlag(workspace.id, created.id);
-              editedDocument.current = null;
-              setRemoteDraft(null);
-              setRecoveryConflict(false);
-              setLocalNotice('');
-              setSummary(null);
-              setSummaryRetry((c) => c + 1);
-              activeDraft.current = created;
-              setDraft(created);
-              setDirtyDraftId(null);
-              location.hash = documentRoute(created.id);
-            });
-          } else {
-            location.hash = 'create';
-          }
+          location.hash = createRoute(nextKind);
         }} />
         : <State kind="loading" title="Loading workspace totals…" />)}
       {page === 'memory' && (
@@ -1178,69 +1246,141 @@ export default function Workspace() {
       {page === 'billing' && <Billing key={workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner'} />}
       {page === 'help' && <WorkspaceHelp />}
       {page === 'templates' && <TemplateLibrary key={workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner'}
-        canEdit={canEdit} onSelect={(item) => { setSelectedTemplate(item); location.hash = 'create'; }} />}
-      {page === 'create' && (canEdit ? <form className="workspace-page-stack panel settings-panel creation-form" onSubmit={(event) => {
-          event.preventDefault();
-          const fields = Object.fromEntries(new FormData(event.currentTarget));
-          const isDirectWizard = kind !== 'report' && !selectedTemplate;
-          void run(async () => {
-            const next = await api<Draft>(path + '/documents', 'POST', {
-              ...fields,
-              title: isDirectWizard ? `Untitled ${kinds[kind] ?? 'Document'}` : fields.title,
-              templateId: selectedTemplate?.id,
-            });
-            await loadWorkspace(workspace.id, workspace.documentPage);
-            if (next.kind !== 'report' && !selectedTemplate) {
-              setWizardFlag(workspace.id, next.id);
-            }
-            editedDocument.current = null;
-            setRemoteDraft(null);
-            setRecoveryConflict(false);
-            setLocalNotice('');
-            setSummary(null);
-            setSummaryRetry((c) => c + 1);
-            activeDraft.current = next;
-            setDraft(next);
-            setDirtyDraftId(null);
-            setSelectedTemplate(null);
-            setMessage(isDirectWizard ? '' : 'Draft created.');
-            location.hash = documentRoute(next.id);
-          });
-        }}>
-          {selectedTemplate ? <div className="flex flex-wrap items-center gap-2">
-            <p>Template: {selectedTemplate.title}</p>
-            <Button onClick={() => setSelectedTemplate(null)}>Clear template</Button>
-          </div> : <>
-          <p className="muted">Choose the kind of document you want to build, or start from a <a className="text-link" href="#templates">saved or starter template</a>.</p>
-          <fieldset>
-            <legend>Document type</legend>
-            <div className="document-type-big-grid">
-              {(Object.entries(kinds) as [keyof typeof kinds, string][]).map(([key, label]) => {
-                const Icon = kindIcons[key];
-                const checked = kind === key;
-                return <label key={key} className={checked ? 'document-card document-card--selected' : 'document-card'}>
-                  <input type="radio" name="kind" value={key} checked={checked} aria-describedby={`kind-desc-${key}`} onChange={() => setKind(key)} />
-                  <span className="document-card-icon" aria-hidden="true"><Icon size={22} /></span>
-                  <div className="document-card-copy">
-                    <strong>{label}</strong>
-                    <span id={`kind-desc-${key}`}>{kindDescriptions[key]}</span>
-                  </div>
-                </label>;
-              })}
+        canEdit={canEdit} onSelect={openTemplateForFill} />}
+      {page === 'create' && (canEdit ? (
+        createParams.templateId ? (
+          !resolvedTemplate ? (
+            <State kind="loading" title="Loading template…" />
+          ) : (
+            <TemplateFiller
+              key={resolvedTemplate.id}
+              workspaceId={workspace.id}
+              template={resolvedTemplate}
+              canApprove={workspace.role === 'owner'}
+              allowGemini={allowGemini}
+              aiAvailable={aiAvailable && providerAvailable}
+              disabled={pending || syncing || !online}
+              backLabel={`Back to ${kinds[resolvedTemplate.kind as keyof typeof kinds] ?? 'document'} templates`}
+              onBack={() => {
+                const targetKind = (Object.hasOwn(kinds, resolvedTemplate.kind) ? resolvedTemplate.kind : kind) as keyof typeof kinds;
+                setSelectedTemplate(null);
+                location.hash = createRoute(targetKind);
+              }}
+              onSaveDocument={async (payload: FilledDraftSavePayload) => {
+                const created = await api<Draft>(path + '/documents', 'POST', {
+                  kind: payload.kind,
+                  title: payload.title,
+                });
+                if (payload.reportPayload && payload.kind === 'report') {
+                  try {
+                    await api(path + '/documents/' + created.id + '/report', 'PUT', {
+                      revision: 0,
+                      payload: payload.reportPayload,
+                    });
+                  } catch {
+                    /* Keep saved document flow resilient even if optional structured sync validation skips. */
+                  }
+                }
+                const savedDoc = await api<Draft>(path + '/documents/' + created.id, 'PUT', {
+                  title: payload.title,
+                  content: payload.content,
+                  revision: created.revision,
+                  status: payload.status,
+                });
+                await loadWorkspace(workspace.id, workspace.documentPage);
+                setSummary(null);
+                setSummaryRetry((c) => c + 1);
+                editedDocument.current = null;
+                setRemoteDraft(null);
+                setRecoveryConflict(false);
+                setLocalNotice('');
+                setDirtyDraftId(null);
+                setSelectedTemplate(null);
+                activeDraft.current = savedDoc;
+                setDraft(savedDoc);
+                setEditorMode('preview');
+                location.hash = documentRoute(savedDoc.id);
+                if (payload.downloadPdf && savedDoc.status === 'approved') {
+                  try {
+                    await downloadAuthenticatedFile(path + '/documents/' + savedDoc.id + '/pdf', 'approved-document.pdf');
+                    setMessage('Approved and exported branded PDF.');
+                  } catch (pdfProblem) {
+                    setError(
+                      pdfProblem instanceof ApiError
+                        ? pdfProblem.message
+                        : 'Document approved and saved, but the PDF download failed. Use Download approved PDF below.',
+                    );
+                  }
+                } else {
+                  setMessage(
+                    savedDoc.status === 'approved'
+                      ? 'Document approved and saved.'
+                      : 'Filled draft saved for review.',
+                  );
+                }
+              }}
+            />
+          )
+        ) : createParams.kind ? (
+          <TypeTemplatePicker
+            key={`picker-${workspace.id}-${createParams.kind}`}
+            workspaceId={workspace.id}
+            kind={createParams.kind}
+            onBack={() => {
+              setSelectedTemplate(null);
+              location.hash = 'create';
+            }}
+            onSelect={openTemplateForFill}
+          />
+        ) : (
+          <form
+            className="workspace-page-stack panel settings-panel creation-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSelectedTemplate(null);
+              location.hash = createRoute(kind);
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--line)]">
+              <p className="muted m-0">Pick a document type, choose a template or blank page, and fill only the details you need.</p>
+              <a className="button button--neutral" href="#templates">Browse templates</a>
             </div>
-          </fieldset>
-          </>}
-          {(kind === 'report' || selectedTemplate) && (
-            <Input key={selectedTemplate?.id ?? "new"} label="New document title" hint="Give this document a clear name your team can recognize later." name="title" defaultValue={selectedTemplate?.title ?? ""} required maxLength={160} />
-          )}
-          <div>
-            <Button type="submit" tone="primary" disabled={pending}>
-              {kind !== 'report' && !selectedTemplate ? `Start ${kinds[kind]} wizard` : 'Create draft'}
-            </Button>
-          </div>
-        </form> : <State kind="empty" title="Document creation requires editor access">
-          <a className="text-link" href="#documents">Browse documents</a>
-        </State>)}
+            <fieldset>
+              <legend>Document type</legend>
+              <div className="document-type-big-grid">
+                {(Object.entries(kinds) as [keyof typeof kinds, string][]).map(([key, label]) => {
+                  const Icon = kindIcons[key];
+                  const checked = kind === key;
+                  return (
+                    <label key={key} className={checked ? 'document-card document-card--selected' : 'document-card'}>
+                      <input
+                        type="radio"
+                        name="kind"
+                        value={key}
+                        checked={checked}
+                        aria-describedby={`kind-desc-${key}`}
+                        onChange={() => setKind(key)}
+                      />
+                      <span className="document-card-icon" aria-hidden="true"><Icon size={22} /></span>
+                      <div className="document-card-copy">
+                        <strong>{label}</strong>
+                        <span id={`kind-desc-${key}`}>{kindDescriptions[key]}</span>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div>
+              <Button type="submit" tone="primary" disabled={pending}>
+                Create
+              </Button>
+            </div>
+          </form>
+        )
+      ) : <State kind="empty" title="Document creation requires editor access">
+        <a className="text-link" href="#documents">Browse documents</a>
+      </State>)}
       {page === 'documents' && <>
       {!editorVisible && <section className="workspace-page-stack panel settings-panel document-library" aria-label="Workspace documents">
         <div className="onboarding-head">
@@ -1349,50 +1489,7 @@ export default function Workspace() {
           </nav>}
       </section>}
       {draft && <div hidden={!editorVisible}>
-      {useSopWizard ? (
-        <DocumentGuide
-          key={'guide-' + draft.id}
-          workspaceId={workspace.id}
-          documentId={draft.id}
-          kind={draft.kind}
-          documentTitle={draft.title}
-          draftRevision={draft.revision}
-          draftStatus={draft.status}
-          currentText={draft.content}
-          disabled={pending || syncing || !online || conflict}
-          canApprove={workspace.role === 'owner' && canEdit}
-          onDraft={(content) => applyGeneratedText(draft.id, content)}
-          onSyncDraft={(next) => {
-            const updated: Draft = {
-              ...next,
-              kind: draft.kind,
-            };
-            setDraft(updated);
-            setDirtyDraftId(null);
-            void loadWorkspace(workspace.id, workspace.documentPage);
-          }}
-          onWriteManually={() => {
-            clearWizardFlag(workspace.id, draft.id);
-            setManualEditorIds((prev) => ({ ...prev, [draft.id]: true }));
-          }}
-          onComplete={(next, status) => {
-            clearWizardFlag(workspace.id, draft.id);
-            activeDraft.current = null;
-            setDraft(null);
-            setDirtyDraftId(null);
-            editedDocument.current = null;
-            setSummary(null);
-            setSummaryRetry((c) => c + 1);
-            setMessage(
-              status === 'approved'
-                ? `“${next.title}” approved and added to your Document Library.`
-                : `“${next.title}” sent for review.`,
-            );
-            void loadWorkspace(workspace.id, workspace.documentPage);
-            location.hash = 'documents';
-          }}
-        />
-      ) : (() => {
+      {(() => {
         const docEditable = canEdit && !draft.archived && draft.status !== 'approved';
         const statusLabel = draft.archived ? 'Archived' : draft.status === 'approved' ? 'Approved' : draft.status === 'needs-review' ? 'In review' : 'Draft';
         const statusTone: DocumentBadgeTone = draft.archived ? 'archived' : draft.status === 'approved' ? 'approved' : draft.status === 'needs-review' ? 'review' : 'draft';
@@ -1564,7 +1661,7 @@ export default function Workspace() {
                   documentId={draft.id}
                   currentText={draft.content}
                   disabled={pending || syncing || !online || conflict}
-                  onDraft={(nextContent) => applyGeneratedText(draft.id, nextContent)}
+                  onDraft={(nextContent) => editDocument({ ...draft, content: nextContent })}
                 />
               </div>
             </details>
@@ -1663,12 +1760,22 @@ export default function Workspace() {
                 content={draft.content}
                 onClose={() => setSaveTemplateOpen(false)}
                 onSave={async (templateTitle, templateContent) => {
-                  await api(path + '/templates', 'POST', {
-                    documentId: draft.id,
-                    title: templateTitle,
+                  const createdTemplate = await api<{ id: string; title: string; kind: string }>(
+                    path + '/templates',
+                    'POST',
+                    {
+                      documentId: draft.id,
+                      title: templateTitle,
+                      content: templateContent,
+                    },
+                  );
+                  setJustSavedTemplate({
+                    id: createdTemplate.id,
+                    title: createdTemplate.title || templateTitle,
+                    kind: createdTemplate.kind || draft.kind,
                     content: templateContent,
                   });
-                  setMessage('Template saved.');
+                  setMessage('Template saved to My templates.');
                 }}
               />
             )}
@@ -1702,7 +1809,7 @@ export default function Workspace() {
   </>);
   if (workspace) return <WorkspaceShell current={page} workspace={workspace.name} detail={workspace.role}
     mobileMenuItems={mobileMenuItems}
-    main={main} search={<WorkspaceSearch key={workspace.id} workspaceId={workspace.id} onDocument={openDocument} />} actions={headerActions} canCreate={canEdit}>{content}</WorkspaceShell>;
+    main={main} search={<WorkspaceSearch key={workspace.id} workspaceId={workspace.id} onDocument={openDocument} onSelectTemplate={openTemplateForFill} />} actions={headerActions} canCreate={canEdit}>{content}</WorkspaceShell>;
   if (!session) return <>
     <a className="skip-link" href="#account-content">Skip to content</a>
     <PublicHeader account="signin" theme={theme} changeTheme={changeTheme} />

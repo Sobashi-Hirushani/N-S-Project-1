@@ -1,3 +1,4 @@
+import starterTemplates from '../config/starter-templates.json' with { type: 'json' };
 import { sitePath } from './site-path';
 import { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
@@ -5,15 +6,27 @@ import { api } from './api';
 import { documents } from './demo';
 import { helpGroups } from './Help';
 
-type Result = { id: string; title: string; detail: string };
+export type SearchTemplateMatch = {
+  id: string;
+  title: string;
+  kind: string;
+  content?: string;
+};
+
+type Result = { id: string; title: string; detail: string; kind?: string };
 type Results = { documents: Result[]; templates: Result[]; help: Result[] };
 type SearchItem = { id: string; title: string; kind: string; status?: string };
 
 const empty: Results = { documents: [], templates: [], help: [] };
 
-export default function WorkspaceSearch({ workspaceId, onDocument }: {
+export default function WorkspaceSearch({
+  workspaceId,
+  onDocument,
+  onSelectTemplate,
+}: {
   workspaceId?: string;
   onDocument: (id: string) => void;
+  onSelectTemplate?: (item: SearchTemplateMatch) => void;
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -62,16 +75,56 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
         })) : documents.filter(item => match([item.title, item.type, item.context, item.status].join(' '))).map(item => ({
           id: item.id, title: item.title, detail: [item.type, item.context, item.status].join(' · '),
         }));
-        const templates = (found?.[1] ?? []).filter(item => match(item.title)).map(item => ({
-          id: item.id, title: item.title, detail: item.kind.replaceAll('-', ' '),
-        }));
-        setResponse({ query: needle, results: { documents: docs, templates, help } });
+
+        const savedTemplates = (found?.[1] ?? []).filter(item => match(item.title + ' ' + item.kind));
+        const builtinMatches = workspaceId
+          ? (starterTemplates as SearchTemplateMatch[]).filter(item =>
+              match([item.title, item.kind.replaceAll('-', ' ')].join(' ')),
+            )
+          : [];
+
+        const seenTemplateIds = new Set<string>();
+        const mergedTemplates: Result[] = [];
+        for (const item of [...savedTemplates, ...builtinMatches]) {
+          if (seenTemplateIds.has(item.id)) continue;
+          seenTemplateIds.add(item.id);
+          mergedTemplates.push({
+            id: item.id,
+            title: item.title,
+            kind: item.kind,
+            detail: item.kind.replaceAll('-', ' '),
+          });
+        }
+
+        setResponse({ query: needle, results: { documents: docs, templates: mergedTemplates, help } });
       } catch {
         if (active) setResponse({ query: needle, results: { ...empty, help }, failed: true });
       }
     }, 150);
     return () => { active = false; window.clearTimeout(timer); };
   }, [needle, open, workspaceId]);
+
+  async function handlePickTemplate(item: Result) {
+    setOpen(false);
+    setMobileExpanded(false);
+    if (!onSelectTemplate || !item.kind) {
+      window.location.assign('#templates');
+      return;
+    }
+    const builtin = (starterTemplates as SearchTemplateMatch[]).find((t) => t.id === item.id);
+    if (builtin) {
+      onSelectTemplate(builtin);
+      return;
+    }
+    if (workspaceId) {
+      try {
+        const detail = await api<SearchTemplateMatch>(`/workspaces/${workspaceId}/templates/${item.id}`);
+        onSelectTemplate({ ...detail, id: item.id, kind: detail.kind || item.kind, title: detail.title || item.title });
+        return;
+      } catch { /* fallback below */ }
+    }
+    onSelectTemplate({ id: item.id, title: item.title, kind: item.kind });
+  }
 
   return (
     <div
@@ -184,10 +237,14 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
                   <ul>
                     {results.templates.map(item => (
                       <li key={item.id}>
-                        <a data-search-item href="#templates" onClick={() => { setOpen(false); setMobileExpanded(false); }}>
+                        <button
+                          data-search-item
+                          type="button"
+                          onClick={() => void handlePickTemplate(item)}
+                        >
                           <strong>{item.title}</strong>
                           <small>{item.detail}</small>
-                        </a>
+                        </button>
                       </li>
                     ))}
                   </ul>

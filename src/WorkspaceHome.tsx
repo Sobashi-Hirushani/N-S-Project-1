@@ -39,17 +39,17 @@ export function WorkspaceHome({
       <section className="panel settings-panel overview-actions-panel" aria-labelledby="workspace-actions">
         <div>
           <h2 id="workspace-actions">Create a document</h2>
-          <p className="muted">Start a repeatable procedure, compile a client report, or use a template.</p>
+          <p className="muted">Pick a template, enter your details, let AI fill the blanks, and export a formatted PDF.</p>
         </div>
 
         <div className="overview-primary-actions">
-          {canEdit && (
-            <Button tone="primary" disabled={pending} onClick={() => onCreate('sop')}>
-              <Plus size={17} aria-hidden="true" />
-              <span>Create SOP</span>
-            </Button>
-          )}
           <div className="overview-secondary-actions">
+            {canEdit && (
+              <Button tone="primary" disabled={pending} onClick={() => onCreate('sop')}>
+                <Plus size={17} aria-hidden="true" />
+                <span>Create SOP</span>
+              </Button>
+            )}
             {canEdit && (
               <Button tone="neutral" disabled={pending} onClick={() => onCreate('report')}>
                 Create client report
@@ -107,7 +107,7 @@ export function WorkspaceHome({
             ))}
           </ul>
         ) : (
-          <p className="muted">No documents yet. Choose Create SOP above to start.</p>
+          <p className="muted">No documents yet. Choose Create SOP or Browse templates above to start.</p>
         )}
       </section>
     </div>
@@ -125,10 +125,10 @@ export function WorkspaceHelp() {
         <details>
           <summary>Create and review a document</summary>
           <p>
-            Choose Create Document, start an SOP or client report, and review your generated draft before sending it for review or approving it for PDF export.
+            Choose Create Document or Browse templates, pick a ready-made template (or start blank), fill in key details or click Fill the rest with AI, then save a draft or export PDF.
           </p>
-          <a className="text-link" href="#documents">
-            Open document library
+          <a className="text-link" href="#create">
+            Create a document
           </a>
         </details>
         <details>

@@ -240,7 +240,7 @@ function PoliciesView() {
           <p>
             Workspace Owners stay in control of team records. You can download a copy of eligible workspace data anytime or permanently delete your account directly in Settings — no support ticket needed.
           </p>
-          <div className="policy-table-wrap">
+          <div className="policy-table-wrap" tabIndex={0} role="region" aria-label="Data retention policy table">
             <table className="policy-table">
               <thead>
                 <tr>
