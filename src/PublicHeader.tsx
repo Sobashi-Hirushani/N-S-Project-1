@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, BookOpen, Database, FileCheck2, Menu } from 'lucide-react';
+import { getAuthToken } from './api';
 import { brand } from './brand';
 import { sitePath } from './site-path';
 import ThemeControl from './ThemeControl';
 import { Button, Dialog } from './ui';
+import { KeyboardShortcutsModal, useGlobalShortcuts } from './KeyboardShortcuts';
 
 export const siteLinks = [
   { id: 'product', label: 'Product' },
@@ -38,8 +40,9 @@ function FeatureNav({ page, onLink }: { page: string; onLink: () => void }) {
       <div className="nav-label">Sample workspace</div>
       <a href={sitePath('/?demo=1#overview')} onClick={onLink}>Overview</a>
       <a href={sitePath('/?demo=1#documents')} onClick={onLink}>All documents</a>
-      <a href={sitePath('/?workspace=1')}>Log in</a>
-      <a href={sitePath('/?workspace=1&account=signup')}>Start free trial</a>
+      <a href={sitePath(getAuthToken() ? '/?workspace=1#workspace' : '/?workspace=1')}>
+        {getAuthToken() ? 'Open workspace' : 'Sign in'}
+      </a>
     </div>
   </nav>;
 }
@@ -49,6 +52,13 @@ export default function PublicHeader({ page = '', account, theme, changeTheme }:
 }) {
   const BrandMark = brand.mark;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useGlobalShortcuts({
+    scope: 'site',
+    onOpenShortcuts: () => setShortcutsOpen(true),
+  });
+
   useEffect(() => {
     let start: { x: number; y: number } | null = null;
 
@@ -92,8 +102,13 @@ export default function PublicHeader({ page = '', account, theme, changeTheme }:
           {siteLinks.map(({ id, label }) => <a key={id} href={pageHref(id)} aria-current={id === page ? 'page' : undefined}>{label}</a>)}
         </nav>
         <div className="site-account-actions">
-          <a className="button button--quiet" href={sitePath('/?workspace=1')} aria-current={account === 'signin' ? 'page' : undefined}>Log in</a>
-          <a className="button button--primary" href={sitePath('/?workspace=1&account=signup')} aria-current={account === 'signup' ? 'page' : undefined}>Start free trial</a>
+          <a
+            className="button button--primary"
+            href={sitePath(getAuthToken() ? '/?workspace=1#workspace' : '/?workspace=1')}
+            aria-current={account === 'signin' ? 'page' : undefined}
+          >
+            {getAuthToken() ? 'Open workspace' : 'Sign in'}
+          </a>
           <ThemeControl value={theme} onChange={changeTheme} />
         </div>
       </div>
@@ -101,5 +116,6 @@ export default function PublicHeader({ page = '', account, theme, changeTheme }:
     {menuOpen && <Dialog id="site-feature-drawer" title="Explore ScribeOps" sheet onClose={() => setMenuOpen(false)}>
       <FeatureNav page={page} onLink={() => setMenuOpen(false)} />
     </Dialog>}
+    <KeyboardShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} scope="site" />
   </>;
 }

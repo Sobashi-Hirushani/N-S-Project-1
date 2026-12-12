@@ -41,7 +41,7 @@ export const documentGuides: Record<string, Guide> = {
   sop: {
     steps: [
       { title: 'Basics', fields: [
-        { key: 'subject', label: 'Process name', required: true }, { key: 'department', label: 'Department' },
+        { key: 'subject', label: 'Process name', required: true }, { key: 'prompt', label: 'Describe what you need' }, { key: 'department', label: 'Department' },
         { key: 'roles', label: 'Who follows this procedure?' }, { key: 'experience', label: 'Experience level' }, ...contextFields,
       ] },
       { title: 'Company standards', fields: [...preparationFields.slice(1), ...executionFields] },

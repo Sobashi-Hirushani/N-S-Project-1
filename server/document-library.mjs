@@ -1,4 +1,3 @@
-import { insertDocument, trialDocumentLimitMessage } from './document-creation.mjs';
 import { randomUUID } from 'node:crypto';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -41,7 +40,7 @@ export async function updateDocument(db, workspaceId, id, revision, changes) {
   }
 }
 
-export function mountDocumentLibrary({ workspace, db, requireWriteAccess, getLimits }) {
+export function mountDocumentLibrary({ workspace, db, requireWriteAccess }) {
   workspace.get('/documents/:id/revisions', async (req, res) => {
     if (!uuid.test(req.params.id)) return res.sendStatus(404);
     const document = await readDocument(db, req.workspace.id, req.params.id);
@@ -90,15 +89,56 @@ export function mountDocumentLibrary({ workspace, db, requireWriteAccess, getLim
     return res.json(result.document);
   });
 
-  workspace.post('/documents/:id/duplicate', requireWriteAccess, async (req, res) => {
-    if (req.workspace.role === 'viewer') return res.sendStatus(403);
-    const source = await readDocument(db, req.workspace.id, req.params.id);
-    if (!source) return res.sendStatus(404);
-    const id = randomUUID();
-    const title = ('Copy of ' + source.title).slice(0, 160);
-    const created = await insertDocument(db, getLimits, { id, workspaceId: req.workspace.id, kind: source.kind, title, content: source.content });
-    if (!created) return fail(res, 409, trialDocumentLimitMessage(source.kind));
-    return res.status(201).json({ id, title, kind: source.kind, content: source.content, status: 'draft', revision: 0, archived: false });
+  workspace.delete('/documents/:id/revisions/:revision', requireWriteAccess, async (req, res) => {
+    if (req.workspace.role === 'viewer') return fail(res, 403, 'Editors and owners can delete revisions.');
+    const docId = req.params.id;
+    const revNum = Number(req.params.revision);
+    if (!uuid.test(docId) || !Number.isInteger(revNum) || revNum < 0 || revNum > 4294967294) {
+      return fail(res, 404, 'Revision not found.');
+    }
+    const connection = await db.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [docs] = await connection.execute(
+        'SELECT id, revision, status FROM documents WHERE workspace_id=? AND id=? FOR UPDATE',
+        [req.workspace.id, docId],
+      );
+      const doc = docs[0];
+      if (!doc) {
+        await connection.rollback();
+        return fail(res, 404, 'Document not found.');
+      }
+      if (doc.revision === revNum) {
+        await connection.rollback();
+        return fail(res, 400, 'Cannot delete the current active revision.');
+      }
+      const [versions] = await connection.execute(
+        'SELECT revision, status FROM document_versions WHERE document_id=? ORDER BY revision DESC',
+        [docId],
+      );
+      if (versions.length <= 1) {
+        await connection.rollback();
+        return fail(res, 400, 'Cannot delete the only remaining version.');
+      }
+      const targetVersion = versions.find(v => v.revision === revNum);
+      if (!targetVersion) {
+        await connection.rollback();
+        return fail(res, 404, 'Revision not found.');
+      }
+      const latestApproved = versions.find(v => v.status === 'approved');
+      if (latestApproved && latestApproved.revision === revNum) {
+        await connection.rollback();
+        return fail(res, 400, 'Cannot delete the latest approved version.');
+      }
+      await connection.execute('DELETE FROM document_versions WHERE document_id=? AND revision=?', [docId, revNum]);
+      await connection.commit();
+      return res.sendStatus(204);
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
   });
 
   workspace.get('/templates', async (req, res) => {

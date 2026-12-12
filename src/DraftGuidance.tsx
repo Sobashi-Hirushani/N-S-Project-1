@@ -18,7 +18,7 @@ export function useDraftGuidance(workspaceId: string, locked: boolean, report = 
   useEffect(() => {
     let active = true;
     void api<MemoryProfile[]>(path + '/profiles').then(items => {
-      if (active) setProfiles(items);
+      if (active) setProfiles(items.filter((item) => item.type !== 'client'));
     }).catch(() => {});
     return () => { active = false; };
   }, [path]);

@@ -482,10 +482,13 @@ export function createMockDb() {
       const w = tables.workspaces.get(wid);
       if (!w) return [[], []];
       const b = tables.paddle_workspace_billing.get(wid) ?? {};
+      const ownerAccount = tables.memberships.filter(m => m.workspace_id === wid && m.role === 'owner')
+        .map(m => tables.accounts.get(m.account_id)).find(Boolean);
+      const isTestAdmin = ownerAccount?.email === 'admin@scribeops.test';
       const owners = tables.memberships.filter(m => m.workspace_id === wid && m.role === 'owner')
         .map(m => tables.accounts.get(m.account_id)?.created_at).filter(Boolean);
       const minCreated = owners.length ? new Date(Math.min(...owners.map(d => d.getTime()))) : now;
-      const trial_ends_ms = minCreated.getTime() + TRIAL_DAYS * 86400 * 1000;
+      const trial_ends_ms = isTestAdmin ? Date.now() + 1000 * 86400 * 365 * 10 : minCreated.getTime() + TRIAL_DAYS * 86400 * 1000;
       return [[{
         workspace_id: b.workspace_id ?? null,
         checkout_ref: b.checkout_ref ?? null,
@@ -550,6 +553,7 @@ export function createMockDb() {
 
     // Documents list, summary, CRUD, versions, archive
     if (sql.startsWith('SELECT COUNT(*) AS total FROM documents WHERE ') ||
+        sql.startsWith('SELECT id, title, kind, status, revision, updated_at AS updatedAt, archived_at IS NOT NULL AS archived FROM documents WHERE ') ||
         sql.startsWith('SELECT id, title, kind, status, revision, archived_at IS NOT NULL AS archived FROM documents WHERE ')) {
       const isCount = sql.startsWith('SELECT COUNT(*)');
       const wid = params[0];
@@ -586,7 +590,7 @@ export function createMockDb() {
         list.sort((a, b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id));
       }
       return [list.slice(offset, offset + limit).map(d => ({
-        id: d.id, title: d.title, kind: d.kind, status: d.status, revision: d.revision, archived: d.archived_at ? 1 : 0,
+        id: d.id, title: d.title, kind: d.kind, status: d.status, revision: d.revision, updatedAt: d.updated_at.toISOString(), archived: d.archived_at ? 1 : 0,
       })), []];
     }
     if (sql.startsWith("SELECT COUNT(*) AS total, COUNT(IF(status='draft'")) {

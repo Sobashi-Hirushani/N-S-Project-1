@@ -272,7 +272,15 @@ export function synthesizeDocument({
   const cleanRoles = roles.trim() || 'Process Operator (Responsible), Team Lead (Accountable)';
   const cleanAudience = targetAudience.trim() || experience.trim() || 'All authorized team members and trained specialists';
   const extraGuidance = customInstructions.trim() ? ` Additional guidance: ${customInstructions.trim()}` : '';
-  const docId = 'SOP-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+  const kindTitles: Record<string, string> = {
+    sop: 'Standard Operating Procedure',
+    'work-instruction': 'Work Instruction',
+    'training-guide': 'Training Guide',
+    'qa-checklist': 'QA Checklist',
+    policy: 'Department Policy',
+  };
+  const titlePrefix = kindTitles[kind] ?? 'Standard Operating Procedure';
+  const docId = (kind.toUpperCase().slice(0, 3)) + '-' + Math.random().toString(36).substring(2, 7).toUpperCase();
   const effectiveDate = new Date().toISOString().slice(0, 10);
 
   // Look up if there's a closely matching preset for richer domain depth
@@ -330,7 +338,7 @@ export function synthesizeDocument({
   };
 
   const markdown = [
-    `# Standard Operating Procedure: ${cleanSubject}`,
+    `# ${titlePrefix}: ${cleanSubject}`,
     '',
     `**Document ID:** ${docId}  `,
     `**Department:** ${cleanDept}  `,

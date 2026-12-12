@@ -6,7 +6,6 @@ import commercial from '../config/commercial.json';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
-import type { MemoryProfile } from './memory-fields';
 import { Button, Input, Select, State, Stepper } from './ui';
 
 type Metric = { metric: string; unit: string; current: string; previous: string };
@@ -61,7 +60,6 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [data, setData] = useState<ReportData>(initial);
   const [saved, setSaved] = useState<SavedReport | null>(null);
-  const [profiles, setProfiles] = useState<MemoryProfile[]>([]);
   const [ai, setAi] = useState(false);
   const [allowance, setAllowance] = useState<DraftAllowance[]>();
   const [useAi, setUseAi] = useState(false);
@@ -80,14 +78,13 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
   useEffect(() => {
     let active = true;
     void Promise.all([
-      api<SavedReport>(path), api<MemoryProfile[]>(workspace + '/profiles'), api<{ ai: boolean; allowance?: DraftAllowance[] }>(workspace + '/drafting'),
+      api<SavedReport>(path), api<{ ai: boolean; allowance?: DraftAllowance[] }>(workspace + '/drafting'),
       api<{ megabytes: number }>(workspace + '/reports/import-limits'),
-    ]).then(([report, memory, config, uploadLimits]) => {
+    ]).then(([report, config, uploadLimits]) => {
       if (!active) return;
       setSaved(report);
       setData(report.payload ?? initial);
       setStep(report.payload ? 2 : 0);
-      setProfiles(memory.filter(({ type }) => type === 'client'));
       setAi(config.ai);
       setUploadMb(uploadLimits.megabytes);
       setAllowance(config.allowance);
@@ -209,14 +206,8 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     {step === 0 && <form className="grid gap-3" onSubmit={event => { event.preventDefault(); goTo(1); }}>
       <fieldset className="grid gap-2" disabled={locked}>
         <legend>Client and dates</legend>
-        {(profiles.length > 0 || data.clientId) && <Select label="Client profile" value={data.clientId}
-          onChange={(event) => update({ ...data, clientId: event.target.value })}>
-          <option value="">Enter a client name</option>
-          {data.clientId && !profiles.some(({ id }) => id === data.clientId) && <option value={data.clientId}>{data.clientName} (removed)</option>}
-          {profiles.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-        </Select>}
-        {!data.clientId && <Input label="Client name" required maxLength={120} value={data.clientName}
-          onChange={(event) => update({ ...data, clientName: event.target.value })} />}
+        <Input label="Client name" required maxLength={120} value={data.clientName}
+          onChange={(event) => update({ ...data, clientId: '', clientName: event.target.value })} />
         <Select label="Report type" value={data.reportType ?? ''} onChange={event => update({ ...data, reportType: event.target.value || undefined })}>
           <option value="">Select a report type</option>
           {reportTypes.map(type => <option key={type}>{type}</option>)}

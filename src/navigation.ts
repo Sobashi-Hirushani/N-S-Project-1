@@ -1,6 +1,6 @@
 import {
   BarChart3, CircleHelp, CreditCard, Database, FilePlus2, Files,
-  LayoutDashboard, PanelsTopLeft, Settings, Sparkles, Users, ContactRound,
+  LayoutDashboard, PanelsTopLeft, Settings, Sparkles, Users,
 } from 'lucide-react';
 
 export const navigation = [
@@ -16,7 +16,6 @@ export const navigation = [
   ] },
   { label: 'Business', pages: [
     { id: 'memory', label: 'Business Memory', icon: Database, future: true },
-    { id: 'profiles', label: 'Client Profiles', icon: ContactRound, future: true },
     { id: 'team', label: 'Team Members', icon: Users, future: true },
   ] },
   { label: 'Preferences', pages: [

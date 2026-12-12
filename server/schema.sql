@@ -109,6 +109,9 @@ CREATE TABLE IF NOT EXISTS memory_profiles (
   workspace_id CHAR(36) NOT NULL,
   label VARCHAR(120) NOT NULL,
   notes TEXT NOT NULL,
+  profile_type ENUM('general', 'company', 'department', 'client') NOT NULL DEFAULT 'general',
+  context JSON NULL,
+  revision INT UNSIGNED NOT NULL DEFAULT 0,
   UNIQUE (workspace_id, label),
   FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

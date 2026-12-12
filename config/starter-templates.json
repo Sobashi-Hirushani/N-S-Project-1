@@ -8,14 +8,6 @@
     "inputs": "Choose the client and record the kickoff date, contacts, and owners."
   },
   {
-    "id": "builtin-monthly-seo",
-    "title": "Monthly SEO report",
-    "kind": "report",
-    "content": "Executive summary\nSummarize the main change after reviewing the imported figures.\n\nKey achievements\nExplain what improved and which measurement supports it.\n\nRoadblocks\nExplain what needs attention and call out any missing data.\n\nNext-month plan\nAgree on the next actions, owners, and dates.\n\nMeasured results\nImport this month's data and the comparison period. Check the table before adding figures to this report.",
-    "description": "Explain changes in organic search performance.",
-    "inputs": "Add clicks, impressions, and any other tracked metrics for each period. The report calculates absolute and percentage changes when comparison data is available."
-  },
-  {
     "id": "builtin-employee-onboarding",
     "title": "Employee onboarding",
     "kind": "sop",

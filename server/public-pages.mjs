@@ -19,13 +19,31 @@ function fallbackForm(basePath, custom) {
 }
 
 export async function mountPublicPages(app, origin, basePath) {
-  const index = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
-  const shell = index.replace('<head>', '<head><meta name="scribeops-base-path" content="' + basePath + '">')
-    .replaceAll('="./assets/', '="' + basePath + '/assets/');
+  let cachedIndex = '';
+  let cachedShell = '';
+
+  async function getShell() {
+    try {
+      const index = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
+      if (index !== cachedIndex) {
+        cachedIndex = index;
+        cachedShell = index.replace('<head>', '<head><meta name="scribeops-base-path" content="' + basePath + '">')
+          .replaceAll('="./assets/', '="' + basePath + '/assets/');
+      }
+      return cachedShell;
+    } catch {
+      return cachedShell;
+    }
+  }
+
   const byPath = new Map(Object.values(pages).map(page => [page.path, page]));
-  app.get(['/forgot-password', '/reset-password', '/verify-email', '/invite'], (_req, res) =>
-    res.set('X-Robots-Tag', 'noindex').set('Cache-Control', 'no-store').type('html').send(shell));
-  app.get([...byPath.keys(), '/index.html'], (req, res) => {
+  app.get(['/forgot-password', '/reset-password', '/verify-email', '/invite'], async (_req, res) => {
+    const shell = await getShell();
+    res.set('X-Robots-Tag', 'noindex').set('Cache-Control', 'no-cache, no-store, must-revalidate').type('html').send(shell);
+  });
+  app.get([...byPath.keys(), '/index.html'], async (req, res) => {
+    const shell = await getShell();
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     if (req.path === '/index.html' || (req.path === '/' && (req.query.workspace !== undefined || req.query.demo !== undefined || req.query._ptxn !== undefined))) {
       return res.type('html').send(shell);
     }
@@ -50,5 +68,6 @@ export async function mountPublicPages(app, origin, basePath) {
     if (form) res.set('Referrer-Policy', 'same-origin');
     return res.type('html').send(shell.replace(/<title>[^<]*<\/title>/, () => metadata).replace('<div id="root">', form + '<div id="root">'));
   });
+  const shell = await getShell();
   return { paths: [...byPath.keys()], shell };
 }

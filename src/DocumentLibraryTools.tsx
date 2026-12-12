@@ -1,8 +1,9 @@
 import starterTemplates from '../config/starter-templates.json' with { type: 'json' };
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { MemoryProfile } from './memory-fields';
 import { api } from './api';
 import { Button, Dialog, Input, Select, State } from './ui';
+import DocumentPreviewRenderer from './DocumentPreviewRenderer';
 
 export type Template = { id: string; title: string; kind: string; description?: string; inputs?: string; content?: string };
 type Revision = { revision: number; title: string; status: string; savedAt: string };
@@ -56,7 +57,7 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
       <h3>{item.title}</h3>
       <p className="muted text-xs">{templateKindLabels[item.kind] ?? item.kind.replaceAll('-', ' ')} · Works without AI</p>
       {item.description && <p>{item.description}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="template-card-actions">
         <Button aria-label={'Preview ' + item.title} onClick={() => setPreview(item)}>Preview</Button>
         {canEdit && <Button tone="primary" aria-label={'Use template: ' + item.title} onClick={() => onSelect(item)}>Use template</Button>}
         {saved && owner && <Button tone="quiet" onClick={() => { setError(''); setRemove(item); }}>Remove {item.title}</Button>}
@@ -64,19 +65,23 @@ export function TemplateLibrary({ workspaceId, owner, canEdit, onSelect }: {
     </li>)}</ul>;
   }
 
-  return <section className="settings-panel">
-    <h2>Starter templates</h2>
-    <p className="muted">Pick a ready-made structure to start quickly. Templates fill directly inside your workspace without sending data to AI.</p>
-    <h3>SOPs &amp; checklists</h3>
-    {cards(starterTemplates.filter(item => item.kind !== 'report'))}
-    <h3>Client reports</h3>
-    {cards(starterTemplates.filter(item => item.kind === 'report'))}
-    <h2>Saved templates</h2>
-    {items === null ? error ? <State kind="error" title={error}>
-      <Button onClick={() => { setError(''); setRetry((count) => count + 1); }}>Retry</Button>
-    </State> : <State kind="loading" title="Loading templates…" />
-      : items.length === 0 ? <p>Open a document and select Save as template to reuse its text here.</p>
-        : cards(items, true)}
+  return <section className="workspace-page-stack template-library-panel">
+    <div className="template-library-section">
+      <h2>Starter templates</h2>
+      <p className="muted template-library-intro">Pick a ready-made structure to start quickly. Templates fill directly inside your workspace without sending data to AI.</p>
+      <h3>SOPs &amp; checklists</h3>
+      {cards(starterTemplates.filter(item => item.kind !== 'report'))}
+      <h3>Client reports</h3>
+      {cards(starterTemplates.filter(item => item.kind === 'report'))}
+    </div>
+    <div className="template-library-section">
+      <h2>Saved templates</h2>
+      {items === null ? error ? <State kind="error" title={error}>
+        <Button onClick={() => { setError(''); setRetry((count) => count + 1); }}>Retry</Button>
+      </State> : <State kind="loading" title="Loading templates…" />
+        : items.length === 0 ? <State kind="empty" title="No saved templates yet"><p className="muted">Open any document and choose Save as template to reuse its layout here.</p></State>
+          : cards(items, true)}
+    </div>
     {preview && <TemplatePreview key={preview.id} item={preview} path={path} onClose={() => setPreview(null)}
       onUse={canEdit ? () => { setPreview(null); onSelect(preview); } : undefined} />}
     {remove && <Dialog title="Remove template?" onClose={() => setRemove(null)}>
@@ -132,78 +137,200 @@ export function TemplateClient({ workspaceId }: { workspaceId: string }) {
   </>;
 }
 
+export function SaveTemplateDialog({
+  title,
+  content,
+  onClose,
+  onSave,
+}: {
+  title: string;
+  content: string;
+  onClose: () => void;
+  onSave: (name: string, text: string) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <Dialog title="Save as template" onClose={() => { if (!saving) onClose(); }}>
+      <p>Review the text your team will reuse. Replace client names with [Client name] and remove private notes and figures.</p>
+      <form
+        className="grid gap-2"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          setSaving(true);
+          setError('');
+          try {
+            await onSave(String(fields.get('templateTitle')), String(fields.get('templateContent')));
+            onClose();
+          } catch (problem) {
+            setError(problem instanceof Error ? problem.message : 'The template could not be saved.');
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <Input label="Template name" name="templateTitle" required maxLength={160} defaultValue={title} />
+        <label className="field">
+          Template text
+          <textarea name="templateContent" rows={8} maxLength={16000} defaultValue={content} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" tone="primary" disabled={saving}>
+          {saving ? 'Saving…' : 'Save template'}
+        </Button>
+      </form>
+    </Dialog>
+  );
+}
+
 export function SaveTemplate({ title, content, pending, onSave }: {
   title: string; content: string; pending: boolean; onSave: (name: string, text: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   return <>
-    <Button disabled={pending} onClick={() => { setError(''); setOpen(true); }}>Save as template</Button>
-    {open && <Dialog title="Save as template" onClose={() => { if (!saving) setOpen(false); }}>
-      <p>Review the text your team will reuse. Replace client names with [Client name] and remove private notes and figures.</p>
-      <form className="grid gap-2" onSubmit={async (event) => {
-        event.preventDefault();
-        const fields = new FormData(event.currentTarget);
-        setSaving(true);
-        setError('');
-        try {
-          await onSave(String(fields.get('templateTitle')), String(fields.get('templateContent')));
-          setOpen(false);
-        } catch (problem) {
-          setError(problem instanceof Error ? problem.message : 'The template could not be saved.');
-        } finally {
-          setSaving(false);
-        }
-      }}>
-        <Input label="Template name" name="templateTitle" required maxLength={160} defaultValue={title} />
-        <label className="field">Template text<textarea name="templateContent" rows={8} maxLength={16000} defaultValue={content} /></label>
-        {error && <p role="alert">{error}</p>}
-        <Button type="submit" tone="primary" disabled={saving}>Save template</Button>
-      </form>
-    </Dialog>}
+    <Button disabled={pending} onClick={() => setOpen(true)}>Save as template</Button>
+    {open && <SaveTemplateDialog title={title} content={content} onClose={() => setOpen(false)} onSave={onSave} />}
   </>;
 }
 
-export function DocumentHistory({ path, currentRevision, onRestore }: { path: string; currentRevision: number; onRestore?: (revision: number) => void }) {
+export function DocumentHistory({
+  path,
+  currentRevision,
+  onRestore,
+  drawerMode = false,
+}: {
+  path: string;
+  currentRevision: number;
+  onRestore?: (revision: number) => void;
+  drawerMode?: boolean;
+}) {
   const [items, setItems] = useState<Revision[] | null>(null);
   const [selected, setSelected] = useState<RevisionText | null>(null);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(drawerMode);
 
-  async function load(revision?: number) {
-    setLoading(true);
-    setError('');
-    try {
-      if (revision === undefined) {
-        setItems(await api<Revision[]>(path));
-        setSelected(null);
-      } else {
-        setSelected(await api<RevisionText>(path + '/' + revision));
+  const load = useCallback(
+    async (revision?: number) => {
+      setLoading(true);
+      setError('');
+      try {
+        if (revision === undefined) {
+          setItems(await api<Revision[]>(path));
+          setSelected(null);
+        } else {
+          setSelected(await api<RevisionText>(path + '/' + revision));
+        }
+      } catch (problem) {
+        setError(problem instanceof Error ? problem.message : 'The revision could not be loaded.');
+      } finally {
+        setLoading(false);
       }
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The revision could not be loaded.');
-    } finally {
-      setLoading(false);
-    }
-  }
+    },
+    [path],
+  );
 
-  return <details className="panel settings-panel">
-    <summary>Revision history</summary>
-    <p>Current saved revision {currentRevision}.</p>
-    <Button disabled={loading} onClick={() => void load()}>Load earlier revisions</Button>
-    {items && items.length === 0 && <p>No earlier revisions were recorded.</p>}
-    {items && <ul>{items.map((item) => <li key={item.revision}>
-      <Button tone="quiet" disabled={loading} onClick={() => void load(item.revision)}>
-        Revision {item.revision} · {item.title}
-      </Button>
-    </li>)}</ul>}
-    {selected && <>
-      <h3>Revision {selected.revision} · {selected.status}</h3>
-      <label className="field">Revision text<textarea readOnly value={selected.content} /></label>
-      {onRestore && <Button onClick={() => onRestore(selected.revision)}>Restore as draft</Button>}
-    </>}
-    {loading && <p role="status">Loading revision history…</p>}
-    {error && <p role="alert">{error}</p>}
-  </details>;
+  useEffect(() => {
+    if (!drawerMode) return;
+    let active = true;
+    void api<Revision[]>(path)
+      .then((list) => {
+        if (!active) return;
+        setItems(list);
+        setSelected(null);
+        setError('');
+      })
+      .catch((problem) => {
+        if (!active) return;
+        setError(problem instanceof Error ? problem.message : 'The revision could not be loaded.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [drawerMode, path]);
+
+  const statusText = (status: string) =>
+    status === 'approved' ? 'Approved' : status === 'needs-review' ? 'In review' : 'Draft';
+
+  const body = (
+    <div className="history-drawer-body">
+      <div className="history-drawer-meta">
+        <p className="muted text-sm">Current saved revision {currentRevision}.</p>
+        {!drawerMode && (
+          <Button disabled={loading} onClick={() => void load()}>
+            Load earlier revisions
+          </Button>
+        )}
+      </div>
+
+      {loading && <p role="status" className="muted text-sm">Loading revision history…</p>}
+      {error && <p role="alert" className="status-banner status-banner--error">{error}</p>}
+
+      {items && items.length === 0 && !loading && (
+        <p className="muted text-sm">No earlier revisions were recorded yet.</p>
+      )}
+
+      {items && items.length > 0 && (
+        <ul className="history-revision-list">
+          {items.map((item) => {
+            const isSelected = selected?.revision === item.revision;
+            return (
+              <li key={item.revision}>
+                <button
+                  type="button"
+                  className={isSelected ? 'history-revision-item history-revision-item--active' : 'history-revision-item'}
+                  disabled={loading}
+                  onClick={() => void load(item.revision)}
+                >
+                  <div className="history-revision-row">
+                    <strong>Revision {item.revision}</strong>
+                    <span className="history-revision-status">{statusText(item.status)}</span>
+                  </div>
+                  <span className="history-revision-title">{item.title}</span>
+                  {item.savedAt && (
+                    <time className="history-revision-date" dateTime={item.savedAt}>
+                      {new Date(item.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                    </time>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {selected && (
+        <section className="history-preview-panel" aria-label={`Revision ${selected.revision} preview`}>
+          <div className="history-preview-header">
+            <div>
+              <h3>
+                Revision {selected.revision} · {statusText(selected.status)}
+              </h3>
+              <p className="muted text-xs">{selected.title}</p>
+            </div>
+            {onRestore && (
+              <Button tone="primary" disabled={loading} onClick={() => onRestore(selected.revision)}>
+                Restore as draft
+              </Button>
+            )}
+          </div>
+          <div className="history-preview-content">
+            <DocumentPreviewRenderer content={selected.content} variant="card" />
+          </div>
+        </section>
+      )}
+    </div>
+  );
+
+  if (drawerMode) return body;
+
+  return (
+    <details className="panel settings-panel">
+      <summary>Revision history</summary>
+      {body}
+    </details>
+  );
 }

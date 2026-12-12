@@ -32,7 +32,7 @@ export function compileGuide(guide) {
   if (guide.kind === 'sop') {
     const values = Object.fromEntries(definitions.map(({ key, label }) => [key, guide.fields[key] ? label + ': ' + guide.fields[key] : '']));
     return [
-      ['subject', 'department', 'roles', 'experience', 'purpose', 'scope'],
+      ['subject', 'prompt', 'department', 'roles', 'experience', 'purpose', 'scope'],
       ['prerequisites', 'resources'],
       ['procedure', 'decisions'],
       ['exceptions'],

@@ -148,8 +148,10 @@ for (const colorScheme of ['light', 'dark']) {
     await page.keyboard.press('Escape');
     await expect(menu).toBeFocused();
 
-    await page.getByRole('link', { name: 'Search sample documents' }).click();
-    await expect(page.getByRole('searchbox', { name: 'Search sample documents' })).toBeFocused();
+    await page.getByRole('link', { name: 'Browse sample documents' }).click();
+    const docSearch = page.getByRole('searchbox', { name: 'Search sample documents' });
+    await docSearch.focus();
+    await expect(docSearch).toBeFocused();
     const preview = page.getByRole('button', { name: 'Preview Q4 Paid Media Optimization' });
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');

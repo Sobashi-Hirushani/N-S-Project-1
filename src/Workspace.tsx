@@ -1,27 +1,26 @@
-import ThemeControl from './ThemeControl';
 import PublicHeader from './PublicHeader';
 import { sitePath } from './site-path';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Check, Copy, Eye, Pencil } from 'lucide-react';
+import { Archive, ArchiveRestore, BookmarkPlus, Check, Copy, Files, Home, Trash2 } from 'lucide-react';
 import { brand } from './brand';
 import Billing from './Billing';
-import DocumentSections from './DocumentSections';
 import DocumentGuide from './DocumentGuide';
 import ClientReport from './ClientReport';
-import { DocumentHistory, SaveTemplate, TemplateClient, TemplateLibrary } from './DocumentLibraryTools';
+import { DocumentHistory, SaveTemplateDialog, TemplateLibrary } from './DocumentLibraryTools';
 import type { Template } from './DocumentLibraryTools';
-import { api, ApiError, setAuthToken } from './api';
-import { AccountTools, MailQueueStatus, MemoryProfiles, PrivacySettings, TeamTools, WorkspaceBrand } from './WorkspaceTools';
-import { Button, Dialog, Input, Select, State } from './ui';
+import DocumentReviewView from './DocumentReviewView';
+import type { DocumentBadgeTone, DocumentMoreItem } from './DocumentReviewView';
+import { applyRefinementText, computeChangedSnippets } from './document-refine';
+import { api, ApiError, downloadAuthenticatedFile, setAuthToken } from './api';
+import { AccountTools, DataExportTools, MemoryProfiles, PrivacySettings, TeamTools } from './WorkspaceTools';
+import { Button, Dialog, Input, Select, State, Toast } from './ui';
 import { themes, useTheme } from './theme';
 import WorkspaceSearch from './WorkspaceSearch';
 import PasswordInput from './PasswordInput';
-import WorkspaceWelcome from './WorkspaceWelcome';
 import { WorkspaceShell } from './WorkspaceShell';
 import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
-import DocumentPreviewRenderer from './DocumentPreviewRenderer';
 
 import { BarChart3, CheckSquare, FileText, FileType, GraduationCap, ShieldCheck } from 'lucide-react';
 
@@ -54,26 +53,13 @@ const kindDescriptions: Record<keyof typeof kinds, string> = {
 
 const workspacePages = {
   overview: 'Overview', create: 'Create Document', documents: 'All Documents', templates: 'Templates',
-  memory: 'Business Memory', profiles: 'Client profiles', team: 'Team Members', settings: 'Settings',
+  memory: 'Business Memory', team: 'Team Members', settings: 'Settings',
   billing: 'Billing & Usage', help: 'Help & Support',
 } as const;
 type WorkspacePage = keyof typeof workspacePages;
 
 function documentRoute(id: string) {
   return '#documents/' + id;
-}
-
-function passwordSize(password: string) {
-  return new TextEncoder().encode(password).length;
-}
-
-// A usability hint. The server's requirements remain length and byte size.
-function passwordStrength(password: string) {
-  if (password.length < 12 || passwordSize(password) > 256) return 1;
-  const varieties = [/[a-z]/i, /[0-9]/, /[^a-z0-9\s]/i].filter(rule => rule.test(password)).length;
-  const repeating = new Set(password.toLowerCase()).size < 5 || /^(?:password|qwerty|123456)/i.test(password);
-  if (repeating) return 1;
-  return password.length >= 16 && (varieties >= 2 || password.trim().split(/\s+/).length >= 3) ? 3 : 2;
 }
 
 function readWorkspacePage(): WorkspacePage {
@@ -84,7 +70,7 @@ function readWorkspacePage(): WorkspacePage {
 type WorkspaceItem = { id: string; name: string; role: 'owner' | 'editor' | 'viewer' };
 type Session = { email: string; emailVerified: boolean; workspaces: WorkspaceItem[] };
 const documentStatusLabels = { draft: 'Draft', 'needs-review': 'Needs review', approved: 'Approved' };
-type Draft = { id: string; title: string; kind: keyof typeof kinds; content: string; revision: number; status: keyof typeof documentStatusLabels; archived: boolean };
+type Draft = { id: string; title: string; kind: keyof typeof kinds; content: string; revision: number; status: keyof typeof documentStatusLabels; updatedAt?: string | null; archived: boolean };
 type DocumentFilters = { search: string; kind: string; status: string; sort: string; client: string };
 type WorkspaceData = WorkspaceItem & {
   memory: string;
@@ -94,6 +80,55 @@ type WorkspaceData = WorkspaceItem & {
   documentClients: { id: string; label: string }[];
   documentPage: DocumentFilters & { page: number; hasNext: boolean; total: number };
 };
+
+type MemoryStructuredFields = {
+  whatWeDo: string;
+  tone: string;
+  rules: string;
+  wordsToAvoid: string;
+  notes: string;
+};
+
+function parseStructuredMemory(raw: string): MemoryStructuredFields {
+  const result: MemoryStructuredFields = { whatWeDo: '', tone: '', rules: '', wordsToAvoid: '', notes: '' };
+  if (!raw.trim()) return result;
+
+  const sections = raw.split(/\n{2,}/);
+  const leftover: string[] = [];
+  const labelMap: { prefix: RegExp; key: keyof MemoryStructuredFields }[] = [
+    { prefix: /^what we do:\s*/i, key: 'whatWeDo' },
+    { prefix: /^tone:\s*/i, key: 'tone' },
+    { prefix: /^rules:\s*/i, key: 'rules' },
+    { prefix: /^words to avoid:\s*/i, key: 'wordsToAvoid' },
+    { prefix: /^additional notes:\s*/i, key: 'notes' },
+  ];
+
+  for (const block of sections) {
+    const trimmed = block.trim();
+    const matched = labelMap.find(({ prefix }) => prefix.test(trimmed));
+    if (matched) {
+      const value = trimmed.replace(matched.prefix, '').trim();
+      result[matched.key] = result[matched.key] ? `${result[matched.key]}\n${value}` : value;
+    } else if (trimmed) {
+      leftover.push(trimmed);
+    }
+  }
+  if (leftover.length > 0) {
+    result.notes = [result.notes, ...leftover].filter(Boolean).join('\n\n');
+  }
+  return result;
+}
+
+function serializeStructuredMemory(fields: MemoryStructuredFields): string {
+  const parts = [
+    fields.whatWeDo.trim() ? `What we do:\n${fields.whatWeDo.trim()}` : '',
+    fields.tone.trim() ? `Tone:\n${fields.tone.trim()}` : '',
+    fields.rules.trim() ? `Rules:\n${fields.rules.trim()}` : '',
+    fields.wordsToAvoid.trim() ? `Words to avoid:\n${fields.wordsToAvoid.trim()}` : '',
+    fields.notes.trim() ? `Additional notes:\n${fields.notes.trim()}` : '',
+  ].filter(Boolean);
+  return parts.join('\n\n').slice(0, 8000);
+}
 
 type LocalDraft = Pick<Draft, 'id' | 'title' | 'content' | 'revision'> & {
   workspaceId?: string;
@@ -142,33 +177,35 @@ function cacheLocalDraft(key: string, draft: LocalDraft | null) {
   } catch { /* In-memory editing still works if browser storage is unavailable. */ }
 }
 
+const wizardFlagKey = (workspaceId: string, documentId: string) =>
+  `scribeops.wizard:${workspaceId}:${documentId}`;
+
+function hasWizardFlag(workspaceId: string, documentId: string): boolean {
+  try {
+    return sessionStorage.getItem(wizardFlagKey(workspaceId, documentId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setWizardFlag(workspaceId: string, documentId: string) {
+  try {
+    sessionStorage.setItem(wizardFlagKey(workspaceId, documentId), '1');
+  } catch { /* Storage can be unavailable. */ }
+}
+
+function clearWizardFlag(workspaceId: string, documentId: string) {
+  try {
+    sessionStorage.removeItem(wizardFlagKey(workspaceId, documentId));
+  } catch { /* Storage can be unavailable. */ }
+}
+
 async function loadSessionData() {
   const session = await api<Session>('/workspaces');
   const requested = new URLSearchParams(location.search).get('open');
   const id = session.workspaces.find(item => item.id === requested)?.id ?? session.workspaces[0]?.id;
   const workspace = id ? await api<WorkspaceData>('/workspaces/' + id) : null;
   return { session, workspace };
-}
-
-const sampleSopText = [
-  '1. Goal and scope',
-  'Give every new client a clear, repeatable kickoff within two business days.',
-  '',
-  '2. Before you start',
-  '- Confirm the signed client agreement and main point of contact.',
-  '- Save the client profile and brand color in Business Memory.',
-  '',
-  '3. Step-by-step kickoff tasks',
-  '1) Create the client folder and shared calendar milestone.',
-  '2) Send the welcome checklist and collect tool access links.',
-  '3) Run the 30-minute kickoff call and log owners for the first week.',
-  '',
-  '4. Checks before approval',
-  '- Verify dates, owner names, and access links are accurate before approving.',
-].join('\n');
-
-function FormattedDocumentPreview({ content, onEditClick }: { content: string; onEditClick?: () => void }) {
-  return <DocumentPreviewRenderer content={content} onEditClick={onEditClick} />;
 }
 
 export default function Workspace() {
@@ -197,32 +234,70 @@ export default function Workspace() {
   const editedDocument = useRef<Draft | null>(null);
   const queuedDraft = useRef<{ key: string; workspaceId: string; draft: LocalDraft } | null>(null);
   const [memory, setMemory] = useState('');
-  const [welcome, setWelcome] = useState(false);
-  const [verificationSent, setVerificationSent] = useState(false);
-  const [googleAuth, setGoogleAuth] = useState<{ available: boolean; callbackUrl?: string }>({ available: false });
-  const [googleSetupNote, setGoogleSetupNote] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
-  const [signupWorkspace, setSignupWorkspace] = useState('');
-  const [acceptTerms, setAcceptTerms] = useState(false);
-  const termsCheckbox = useRef<HTMLInputElement>(null);
-  const [signupPassword, setSignupPassword] = useState('');
-  const [signupConfirmation, setSignupConfirmation] = useState('');
   const [signinEmail, setSigninEmail] = useState('');
   const [signinPassword, setSigninPassword] = useState('');
-  const passwordTooLong = passwordSize(signupPassword) > 256;
-  const passwordMismatch = signupConfirmation !== '' && signupConfirmation !== signupPassword;
-  const strength = signupPassword ? passwordStrength(signupPassword) : 0;
-
-  const [createAccount, setCreateAccount] = useState(() => new URLSearchParams(location.search).get('account') === 'signup');
   const [dirtyDraftId, setDirtyDraftId] = useState<string | null>(null);
-  const [editorMode, setEditorMode] = useState<'edit' | 'preview'>('edit');
+  const [manualEditorIds, setManualEditorIds] = useState<Record<string, boolean>>({});
+  const [editorMode, setEditorMode] = useState<'edit' | 'preview'>('preview');
   const [copiedDocText, setCopiedDocText] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [allowGemini, setAllowGemini] = useState(true);
+  const [providerAvailable, setProviderAvailable] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiRefining, setAiRefining] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiUndoStack, setAiUndoStack] = useState<string[]>([]);
+  const [changedSnippets, setChangedSnippets] = useState<string[]>([]);
   const [pending, setPending] = useState(true);
+  const [memoryTab, setMemoryTab] = useState<'guidance' | 'profiles'>('guidance');
+  const [memoryDraft, setMemoryDraft] = useState<{ base: string; fields: MemoryStructuredFields } | null>(null);
+  const [memorySearchDebounce, setMemorySearchDebounce] = useState<number | null>(null);
+  const [docSearchInput, setDocSearchInput] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const { theme, changeTheme, saved } = useTheme();
 
   const editorVisible = Boolean(draft && routeHash === documentRoute(draft.id));
+  const memoryFields = memoryDraft && memoryDraft.base === memory ? memoryDraft.fields : parseStructuredMemory(memory);
+  function updateMemoryField(key: keyof MemoryStructuredFields, value: string) {
+    setMemoryDraft({ base: memory, fields: { ...memoryFields, [key]: value } });
+  }
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(''), 4500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      clearOfflinePointer();
+      setSession(null);
+      setWorkspace(null);
+      setDraft(null);
+      setMemory('');
+      setError('Your session expired. Sign in again to continue.');
+    }
+    function handleStorageSync(event: StorageEvent) {
+      if (event.key === 'scribeops_auth_token' && !event.newValue) {
+        clearOfflinePointer();
+        setSession(null);
+        setWorkspace(null);
+        activeDraft.current = null;
+        setDraft(null);
+        setMemory('');
+      }
+    }
+    window.addEventListener('scribeops:unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      window.removeEventListener('scribeops:unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleStorageSync);
+    };
+  }, []);
 
   useEffect(() => {
     if (error) {
@@ -272,20 +347,34 @@ export default function Workspace() {
       search: filters.search, kind: filters.kind, status: filters.status, sort: filters.sort, client: filters.client, page: String(page),
     }) : '';
     const next = await api<WorkspaceData>('/workspaces/' + id + query);
+    setDocSearchInput(next.documentPage.search);
     setWorkspace(next);
   }
 
   const refreshDocumentList = useEffectEvent(() => {
-    if (page !== 'documents' && workspace && !draft) void run(() => loadWorkspace(workspace.id, workspace.documentPage));
+    if (page !== 'documents' && workspace) void run(() => loadWorkspace(workspace.id, workspace.documentPage));
+  });
+
+  const openFromHash = useEffectEvent((id: string) => {
+    if (workspace && activeDraft.current?.id !== id) {
+      openDocument(id);
+    }
   });
 
   useEffect(() => {
     function navigate() {
       routeChanged.current = true;
       setConfirmDelete(false);
+      setHistoryOpen(false);
+      setSaveTemplateOpen(false);
       const nextPage = readWorkspacePage();
       setPage(nextPage);
       setRouteHash(location.hash);
+      const docMatch = /^#documents\/([a-f0-9-]{36})$/i.exec(location.hash);
+      if (docMatch) {
+        openFromHash(docMatch[1]);
+        return;
+      }
       if (nextPage === 'documents') refreshDocumentList();
     }
     window.addEventListener('hashchange', navigate);
@@ -298,12 +387,13 @@ export default function Workspace() {
       const id = /^#documents\/([a-f0-9-]{36})$/i.exec(location.hash)?.[1];
       const copy = workspace && workspace.role !== 'viewer' && id
         ? readLocalDraft(draftKey(session.email, workspace.id, id), id) : null;
-      const saved = workspace && copy
-        ? await api<Draft>('/workspaces/' + workspace.id + '/documents/' + copy.id).catch(() => null) : null;
+      const saved = workspace && id
+        ? await api<Draft>('/workspaces/' + workspace.id + '/documents/' + id).catch(() => null) : null;
       if (!active) return;
       setSession(session);
       setWorkspace(workspace);
       setMemory(workspace?.memory ?? '');
+      setDocSearchInput(workspace?.documentPage.search ?? '');
       if (saved && copy && !saved.archived && saved.status !== 'approved') {
         const recovered = { ...saved, title: copy.title, content: copy.content };
         editedDocument.current = recovered;
@@ -311,6 +401,8 @@ export default function Workspace() {
         setDirtyDraftId(recovered.id);
         setRecoveryConflict(hasRecoveryConflict(copy, saved));
         setLocalNotice(recoveryNotice(copy, saved));
+      } else if (saved) {
+        setDraft(saved);
       }
     }).catch((problem: unknown) => {
       if (active && problem instanceof ApiError && problem.status === 401) clearOfflinePointer();
@@ -321,117 +413,31 @@ export default function Workspace() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    void api<{ available: boolean; callbackUrl?: string }>('/auth/google').then(result => {
-      if (active) setGoogleAuth(result);
-    }).catch(() => {});
-    return () => { active = false; };
-  }, []);
-
-  const finishGoogleAuth = useEffectEvent(async (payload: { ok?: boolean; handoff?: string; created?: boolean; error?: string }) => {
-    setGoogleBusy(false);
-    if (!payload.ok || !payload.handoff) {
-      setError(payload.error || 'Google sign-in could not be completed. Try again.');
-      return;
-    }
-    await run(async () => {
-      const res = await api<{ ok?: boolean; token?: string }>('/auth/google/complete', 'POST', { handoff: payload.handoff });
-      if (res?.token) setAuthToken(res.token);
-      const next = await loadSessionData();
-      setSession(next.session);
-      setWorkspace(next.workspace);
-      setMemory(next.workspace?.memory ?? '');
-      setSignupPassword('');
-      setSignupConfirmation('');
-      setGoogleSetupNote(false);
-      setWelcome(Boolean(payload.created && next.workspace));
-      setMessage(payload.created ? 'Workspace created with Google.' : 'Signed in with Google.');
-    });
-  });
-
-  useEffect(() => {
-    function handleGoogleMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin && !event.origin.endsWith('.run.app')) return;
-      const data = event.data as { type?: string; ok?: boolean; handoff?: string; created?: boolean; error?: string } | null;
-      if (!data || data.type !== 'SCRIBEOPS_GOOGLE_AUTH') return;
-      void finishGoogleAuth(data);
-    }
-    window.addEventListener('message', handleGoogleMessage);
-    return () => window.removeEventListener('message', handleGoogleMessage);
-  }, []);
-
-  async function startGoogleAuth() {
-    setError('');
-    setMessage('');
-    if (createAccount && !acceptTerms) {
-      termsCheckbox.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      termsCheckbox.current?.focus();
-      setError('Tick "I agree to the Terms and Privacy Policy" below before creating a workspace with Google.');
-      return;
-    }
-    if (!googleAuth.available) {
-      setGoogleSetupNote(current => !current);
-      return;
-    }
-    setGoogleBusy(true);
-    try {
-      const params = new URLSearchParams({ mode: createAccount ? 'signup' : 'signin' });
-      if (createAccount) {
-        params.set('acceptTerms', '1');
-        if (signupWorkspace.trim()) params.set('workspace', signupWorkspace.trim());
-      }
-      const { url } = await api<{ url: string }>('/auth/google/url?' + params.toString());
-      const popup = window.open(url, 'scribeops_google_auth', 'width=520,height=680');
-      if (!popup) {
-        setGoogleBusy(false);
-        setError('Allow pop-ups in your browser to continue with Google.');
-      }
-    } catch (problem) {
-      setGoogleBusy(false);
-      setError(problem instanceof ApiError ? problem.message : 'Google sign-in could not be started.');
-    }
-  }
-
   function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
-    if (!createAccount) {
-      if (!fields.email && signinEmail) fields.email = signinEmail;
-      if (!fields.password && signinPassword) fields.password = signinPassword;
-    }
-    if (createAccount && typeof fields.password === 'string' && passwordSize(fields.password) > 256) {
-      setError('This password is too long for the characters used. Shorten it and try again.');
-      event.currentTarget.querySelector<HTMLInputElement>('input[name="password"]')?.focus();
-      return;
-    }
-    if (createAccount && fields.password !== fields.passwordConfirmation) {
-      setError('The passwords do not match. Enter the same password in both fields.');
-      event.currentTarget.querySelector<HTMLInputElement>('input[name="passwordConfirmation"]')?.focus();
-      return;
-    }
+    const email = String(fields.email || signinEmail || '').trim();
+    const password = String(fields.password || signinPassword || '');
     void run(async () => {
-      const res = await api<{ email: string; token?: string }>('/auth/' + (createAccount ? 'register' : 'login'), 'POST', fields);
+      const res = await api<{ email: string; token?: string; created?: boolean }>('/auth/signin', 'POST', { email, password });
       if (res?.token) setAuthToken(res.token);
       const next = await loadSessionData();
       setSession(next.session);
-      setSignupPassword('');
-      setSignupConfirmation('');
+      setSigninEmail('');
+      setSigninPassword('');
       setWorkspace(next.workspace);
       setMemory(next.workspace?.memory ?? '');
-      setWelcome(createAccount && Boolean(next.workspace));
-      setMessage('Signed in.');
-      if (createAccount) {
-        const delivery = await api<{ available: boolean }>('/auth/email-verification').catch(() => null);
-        if (delivery?.available) {
-          try {
-            await api('/auth/email-verification', 'POST');
-            setVerificationSent(true);
-          } catch {
-            setMessage('Account created. You can request a verification email in Settings.');
-          }
-        }
+      activeDraft.current = null;
+      setDraft(null);
+      setDirtyDraftId(null);
+      setSummary(null);
+      setSelectedTemplate(null);
+      setPage('overview');
+      setRouteHash('');
+      if (location.hash) {
+        history.replaceState(null, '', location.pathname + location.search);
       }
+      setMessage(res?.created ? 'Workspace created and signed in.' : 'Signed in.');
     });
   }
 
@@ -442,6 +448,16 @@ export default function Workspace() {
   const trialDays = writeAccess?.id === workspace?.id && writeAccess?.expiry
     ? Math.max(0, Math.ceil((writeAccess.expiry - mountedAt) / 86400000)) : null;
   const canEdit = !readOnly && (workspace?.role === 'owner' || workspace?.role === 'editor');
+  const useSopWizard = Boolean(
+    workspace &&
+      draft &&
+      canEdit &&
+      !draft.archived &&
+      draft.status !== 'approved' &&
+      draft.kind !== 'report' &&
+      !manualEditorIds[draft.id] &&
+      ((!draft.content.trim() && draft.revision === 0) || hasWizardFlag(workspace.id, draft.id)),
+  );
 
   const workspaceId = workspace?.id;
   useEffect(() => {
@@ -457,8 +473,14 @@ export default function Workspace() {
     void api<{ editable: boolean; trialEnds?: number | null; subscription?: object | null }>('/workspaces/' + workspaceId + '/billing').then(result => {
       if (active) setWriteAccess({ id: workspaceId, editable: result.editable, expiry: result.subscription ? null : result.trialEnds ?? null });
     }).catch(() => {});
+    void api<{ ai: boolean; allowGemini?: boolean; providerAvailable?: boolean }>('/workspaces/' + workspaceId + '/drafting').then(res => {
+      if (!active) return;
+      setAiAvailable(Boolean(res.ai));
+      setAllowGemini(res.allowGemini !== false);
+      setProviderAvailable(Boolean(res.providerAvailable));
+    }).catch(() => {});
     return () => { active = false; };
-  }, [workspaceId, page]);
+  }, [workspaceId, page, editorVisible]);
 
   useEffect(() => {
     if (page !== 'overview' || !workspaceId) return;
@@ -573,71 +595,206 @@ export default function Workspace() {
   }
 
   function openDocument(id: string) {
-    if (draft) {
-      if (draft.id !== id) setMessage('Close the open document before opening another one.');
-      location.hash = documentRoute(draft.id);
-      return;
-    }
     void run(async () => {
       const next = await api<Draft>(path + '/documents/' + id);
+      if (workspace && next.content.trim()) {
+        clearWizardFlag(workspace.id, next.id);
+      }
       const copy = workspace && session && canEdit && !next.archived && next.status !== 'approved'
         ? readLocalDraft(draftKey(session.email, workspace.id, id), id) : null;
       const recovered = copy ? { ...next, title: copy.title, content: copy.content } : null;
+      const resolved = recovered ?? next;
       editedDocument.current = recovered;
       setDirtyDraftId(recovered ? next.id : null);
-      setEditorMode('edit');
+      setEditorMode('preview');
       setCopiedDocText(false);
+      setHistoryOpen(false);
+      setSaveTemplateOpen(false);
+      setAiPrompt('');
+      setAiError('');
+      setAiUndoStack([]);
+      setChangedSnippets([]);
       setRemoteDraft(null);
       setRecoveryConflict(Boolean(copy && hasRecoveryConflict(copy, next)));
       setLocalNotice(copy ? recoveryNotice(copy, next) : '');
-      setDraft(recovered ?? next);
+      activeDraft.current = resolved;
+      setDraft(resolved);
       location.hash = documentRoute(next.id);
     });
   }
 
   function closeDocument() {
+    if (workspace && draft) clearWizardFlag(workspace.id, draft.id);
     if (!remoteDraft && !recoveryConflict) clearOfflinePointer();
     setRemoteDraft(null);
+    activeDraft.current = null;
     setDraft(null);
     setDirtyDraftId(null);
-    setEditorMode('edit');
+    setEditorMode('preview');
     setCopiedDocText(false);
+    setHistoryOpen(false);
+    setSaveTemplateOpen(false);
+    setAiPrompt('');
+    setAiError('');
+    setAiUndoStack([]);
+    setChangedSnippets([]);
     setRecoveryConflict(false);
     setLocalNotice('');
     editedDocument.current = null;
-    location.replace('#documents');
+    location.hash = 'documents';
+    if (workspace) {
+      void loadWorkspace(workspace.id, workspace.documentPage).catch(() => {});
+    }
   }
 
-  function createSampleSop() {
-    if (!workspace) return;
-    void run(async () => {
-      const created = await api<Draft>(path + '/documents', 'POST', {
-        kind: 'sop',
-        title: 'New client kickoff checklist (Sample)',
-      });
-      const updated = await api<Draft>(path + '/documents/' + created.id, 'PUT', {
-        title: created.title,
-        content: sampleSopText,
-        revision: created.revision,
-        status: 'draft',
-      });
+  async function saveDocumentStatus(status: 'draft' | 'needs-review' | 'approved') {
+    if (!draft || !workspace || !navigator.onLine || savingDraft.current || syncing || conflict) return;
+    const wasApproved = draft.status === 'approved';
+    await run(async () => {
+      savingDraft.current = true;
+      try {
+        const next = await api<Draft>(path + '/documents/' + draft.id, 'PUT', { ...draft, status });
+        setDraft(next);
+        setDirtyDraftId(null);
+        if (status === 'approved') {
+          setEditorMode('preview');
+        }
+        syncChannel.current?.postMessage('saved');
+      } catch (problem) {
+        if (!(problem instanceof ApiError) || problem.status !== 409) throw problem;
+        const latest = await api<Draft>(path + '/documents/' + draft.id);
+        editedDocument.current = draft;
+        applyRemoteDraft(latest);
+        return;
+      } finally { savingDraft.current = false; }
+      if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
+      if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
+      editedDocument.current = null;
+      setLocalNotice('');
+      setMessage(
+        status === 'approved'
+          ? 'Document approved.'
+          : status === 'needs-review'
+            ? 'Document sent for review.'
+            : wasApproved
+              ? 'Started a new draft.'
+              : 'Draft saved.',
+      );
       await loadWorkspace(workspace.id, workspace.documentPage);
-      setSummary(null);
-      setSummaryRetry(count => count + 1);
-      setDraft(updated);
-      setDirtyDraftId(null);
-      setEditorMode('edit');
-      setMessage('Sample SOP added. Edit any step or switch to Preview look.');
-      location.hash = documentRoute(updated.id);
     });
   }
 
-  function appendFormatSnippet(snippet: string) {
-    if (!draft) return;
-    const prefix = draft.content.trimEnd();
-    const nextContent = prefix ? prefix + '\n\n' + snippet : snippet;
-    if (nextContent.length > 16000) return;
-    editDocument({ ...draft, content: nextContent });
+  async function handleSavedDocAiRefine() {
+    if (!draft || !workspace) return;
+    const prompt = aiPrompt.trim();
+    if (!prompt || aiRefining || pending || syncing || conflict || !online) return;
+    if (!allowGemini) {
+      setAiError('AI editing is off in Settings. Edit directly using the Edit tab above.');
+      return;
+    }
+    setAiRefining(true);
+    setAiError('');
+    const previous = draft.content;
+    try {
+      let refined = '';
+      if (aiAvailable && providerAvailable) {
+        const result = await api<{ content: string }>(path + '/drafting', 'POST', {
+          useAi: true,
+          refineInstruction: prompt,
+          currentContent: previous,
+        });
+        refined = result.content;
+      } else {
+        refined = applyRefinementText(previous, prompt);
+      }
+
+      if (refined.length > 16000) {
+        setAiError('This document is near the 16,000-character limit. Shorten the text before adding more.');
+        return;
+      }
+
+      const diffs = computeChangedSnippets(previous, refined);
+      setAiUndoStack((prev) => [...prev, previous]);
+      setChangedSnippets(diffs);
+      setAiPrompt('');
+      const updated: Draft = { ...draft, content: refined };
+      editDocument(updated);
+
+      if (navigator.onLine && !savingDraft.current) {
+        savingDraft.current = true;
+        try {
+          const savedDoc = await api<Draft>(path + '/documents/' + draft.id, 'PUT', {
+            title: updated.title,
+            content: updated.content,
+            revision: updated.revision,
+            status: updated.status,
+          });
+          setDraft(savedDoc);
+          activeDraft.current = savedDoc;
+          editedDocument.current = null;
+          setDirtyDraftId(null);
+          if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
+          syncChannel.current?.postMessage('saved');
+          setMessage('Edit applied and saved.');
+          void loadWorkspace(workspace.id, workspace.documentPage).catch(() => {});
+        } finally {
+          savingDraft.current = false;
+        }
+      } else {
+        setMessage('Edit applied.');
+      }
+    } catch (problem) {
+      setAiError(problem instanceof ApiError ? problem.message : 'Could not apply AI edit. Your text is unchanged.');
+    } finally {
+      setAiRefining(false);
+    }
+  }
+
+  async function handleSavedDocAiUndo() {
+    if (!draft || !workspace || aiUndoStack.length === 0 || aiRefining || pending || syncing) return;
+    const previous = aiUndoStack[aiUndoStack.length - 1];
+    setAiUndoStack((prev) => prev.slice(0, -1));
+    setChangedSnippets([]);
+    setAiError('');
+    const reverted: Draft = { ...draft, content: previous };
+    editDocument(reverted);
+
+    if (navigator.onLine && !conflict && !savingDraft.current) {
+      savingDraft.current = true;
+      try {
+        const savedDoc = await api<Draft>(path + '/documents/' + draft.id, 'PUT', {
+          title: reverted.title,
+          content: reverted.content,
+          revision: reverted.revision,
+          status: reverted.status,
+        });
+        setDraft(savedDoc);
+        activeDraft.current = savedDoc;
+        editedDocument.current = null;
+        setDirtyDraftId(null);
+        if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
+        syncChannel.current?.postMessage('saved');
+        void loadWorkspace(workspace.id, workspace.documentPage).catch(() => {});
+      } catch {
+        /* keep reverted local draft ready for save */
+      } finally {
+        savingDraft.current = false;
+      }
+    }
+    setMessage('Reverted last AI edit.');
+  }
+
+  async function handleDownloadPdf() {
+    if (!draft || downloadingPdf) return;
+    setDownloadingPdf(true);
+    setError('');
+    try {
+      await downloadAuthenticatedFile(path + '/documents/' + draft.id + '/pdf', 'approved-document.pdf');
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : 'The approved PDF could not be downloaded.');
+    } finally {
+      setDownloadingPdf(false);
+    }
   }
 
   async function copyDraftText() {
@@ -657,179 +814,193 @@ export default function Workspace() {
   </Select>;
   const conflict = recoveryConflict || Boolean(remoteDraft);
   const title = workspace ? (page === 'overview' ? workspace.name : editorVisible && draft ? draft.title : workspacePages[page])
-    : session ? 'Your workspace' : createAccount ? 'Create a workspace' : 'Sign in';
-  const headerActions = <>
-    <a className="button button--quiet" href={sitePath('/?site=product')}>Home</a>
-    {session && <Button onClick={() => void run(async () => {
-      await api('/auth/logout', 'POST');
-      setAuthToken(null);
-      clearOfflinePointer();
-      if (queuedDraft.current) cacheLocalDraft(queuedDraft.current.key, null);
-      queuedDraft.current = null;
-      setLocalNotice('');
-      setSession(null); setWorkspace(null); setDraft(null); setMemory(''); setSummary(null); setSelectedTemplate(null);
-      setWelcome(false);
-      setVerificationSent(false);
-      setRecentlyArchived(undefined);
-      setCreateAccount(false);
-      history.replaceState(null, '', sitePath('/?workspace=1'));
-      setMessage('Signed out.');
-    })} disabled={pending || syncing}>Sign out</Button>}
-  </>;
-  const content = <>
-    <div className="page-heading"><div><h1 ref={editorVisible ? editorHeading : undefined} tabIndex={editorVisible ? -1 : undefined}>{title}</h1></div></div>
-    <p role="status" aria-label="Workspace status" className="muted">{pending ? 'Working…' : message}</p>
-    {recentlyArchived && workspace?.id === recentlyArchived.workspaceId && !readOnly && <Button disabled={pending} onClick={() => void run(async () => {
-      await api(path + '/documents/' + recentlyArchived.id + '/archive', 'PUT', { revision: recentlyArchived.revision, archived: false });
-      setRecentlyArchived(undefined);
-      setMessage('Document restored.');
-      await loadWorkspace(workspace.id, workspace.documentPage);
-    })}>Undo removal</Button>}
-    <div ref={errorRef}>
-      {error && !confirmDelete && <p role="alert" className="tag tag--warning">{error}</p>}
-    </div>
-    {!session && <form className="panel settings-panel auth-form" onSubmit={authenticate}>
-      {error && <p role="alert" className="tag tag--warning mb-3">{error}</p>}
-      <div className="auth-signed-in-badge" aria-label="Sign-in status">
-        <span className="auth-signed-in-dot" aria-hidden="true" />
-        <span>You are signed out. Choose your sign-in or workspace option below.</span>
+    : session ? 'Your workspace' : 'Sign in';
+  const headerActions = (
+    <>
+      <a
+        className="button button--quiet header-home-button"
+        href={sitePath('/')}
+        aria-label="Home · landing page"
+        onClick={() => {
+          setHistoryOpen(false);
+          setSaveTemplateOpen(false);
+        }}
+      >
+        <Home size={16} aria-hidden="true" />
+        <span>Home</span>
+      </a>
+      {session && (
+        <Button
+          onClick={() =>
+            void run(async () => {
+              await api('/auth/logout', 'POST');
+              setAuthToken(null);
+              clearOfflinePointer();
+              if (queuedDraft.current) cacheLocalDraft(queuedDraft.current.key, null);
+              queuedDraft.current = null;
+              setLocalNotice('');
+              setSession(null);
+              setWorkspace(null);
+              activeDraft.current = null;
+              setDraft(null);
+              setMemory('');
+              setSummary(null);
+              setSelectedTemplate(null);
+              setRecentlyArchived(undefined);
+              setPage('overview');
+              setRouteHash('');
+              history.replaceState(null, '', sitePath('/?workspace=1'));
+              setMessage('Signed out.');
+            })
+          }
+          disabled={pending || syncing}
+        >
+          Sign out
+        </Button>
+      )}
+    </>
+  );
+  const mobileMenuItems = (
+    <>
+      <a
+        className="button button--neutral w-full justify-center flex items-center gap-2"
+        href={sitePath('/')}
+        aria-label="Home · landing page"
+        onClick={() => {
+          setHistoryOpen(false);
+          setSaveTemplateOpen(false);
+        }}
+      >
+        <Home size={16} aria-hidden="true" />
+        <span>Home</span>
+      </a>
+      {session && (
+        <Button
+          tone="quiet"
+          className="w-full justify-center"
+          onClick={() =>
+            void run(async () => {
+              await api('/auth/logout', 'POST');
+              setAuthToken(null);
+              clearOfflinePointer();
+              if (queuedDraft.current) cacheLocalDraft(queuedDraft.current.key, null);
+              queuedDraft.current = null;
+              setLocalNotice('');
+              setSession(null);
+              setWorkspace(null);
+              activeDraft.current = null;
+              setDraft(null);
+              setMemory('');
+              setSummary(null);
+              setSelectedTemplate(null);
+              setRecentlyArchived(undefined);
+              setPage('overview');
+              setRouteHash('');
+              history.replaceState(null, '', sitePath('/?workspace=1'));
+              setMessage('Signed out.');
+            })
+          }
+          disabled={pending || syncing}
+        >
+          Sign out
+        </Button>
+      )}
+    </>
+  );
+  const serializedMemory = serializeStructuredMemory(memoryFields);
+  const memoryDirty = Boolean(workspace && serializedMemory !== (workspace.memory ?? '').trim() && serializedMemory !== workspace.memory);
+  const docFiltersActive = Boolean(
+    workspace &&
+      (workspace.documentPage.search ||
+        workspace.documentPage.kind ||
+        workspace.documentPage.status ||
+        workspace.documentPage.sort !== 'updated'),
+  );
+  const content = (
+    <>
+      <div className={editorVisible ? 'sr-only' : 'page-heading'}>
+        <div>
+          <h1 ref={editorVisible ? editorHeading : undefined} tabIndex={editorVisible ? -1 : undefined}>
+            {title}
+          </h1>
+        </div>
       </div>
-      {!createAccount && (
-        <div className="mb-2 p-3 rounded-xl bg-[var(--soft)] border border-[var(--line)] text-xs flex flex-col gap-2">
-          <div className="flex justify-between items-center">
-            <strong className="text-[var(--ink)] font-bold">Demo Test Account</strong>
-            <button
-              type="button"
-              className="text-xs font-semibold text-[var(--accent-ink)] hover:underline cursor-pointer bg-transparent border-0 p-0"
-              onClick={() => {
-                setSigninEmail('admin@scribeops.test');
-                setSigninPassword('SecurePassword123!');
-                setMessage('Test credentials filled. Click "Sign in" below.');
-              }}
-            >
-              Fill into form
-            </button>
-          </div>
-          <div className="grid gap-1 font-mono text-[var(--ink)]">
-            <div>Email: <strong className="select-all">admin@scribeops.test</strong></div>
-            <div>Password: <strong className="select-all">SecurePassword123!</strong></div>
-          </div>
+      {pending && (
+        <p role="status" className="sr-only">
+          Working…
+        </p>
+      )}
+      <Toast message={message} onDismiss={() => setMessage('')} />
+      {recentlyArchived && workspace?.id === recentlyArchived.workspaceId && !readOnly && (
+        <div className="mb-3">
+          <Button
+            disabled={pending}
+            onClick={() =>
+              void run(async () => {
+                await api(path + '/documents/' + recentlyArchived.id + '/archive', 'PUT', {
+                  revision: recentlyArchived.revision,
+                  archived: false,
+                });
+                setRecentlyArchived(undefined);
+                setMessage('Document restored.');
+                await loadWorkspace(workspace.id, workspace.documentPage);
+              })
+            }
+          >
+            Undo removal
+          </Button>
         </div>
       )}
-      <div role="tablist" aria-label="Account mode" className="segmented-control">
-        <button type="button" role="tab" className="segmented-tab" aria-selected={!createAccount} disabled={pending || googleBusy} onClick={() => {
-          setCreateAccount(false); setSignupPassword(''); setSignupConfirmation(''); setError(''); setGoogleSetupNote(false);
-        }}>Sign in</button>
-        <button type="button" role="tab" className="segmented-tab" aria-selected={createAccount} disabled={pending || googleBusy} onClick={() => {
-          setCreateAccount(true); setSignupPassword(''); setSignupConfirmation(''); setError(''); setGoogleSetupNote(false);
-        }}>Create a workspace</button>
+      <div ref={errorRef}>
+        {error && !confirmDelete && (
+          <p role="alert" className="status-banner status-banner--error">
+            {error}
+            {workspace && /limit|trial/i.test(error) && (
+              <>
+                {' '}
+                <a className="text-link" href="#billing">
+                  View Billing &amp; Usage
+                </a>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+    {!session && <form className="panel settings-panel auth-form" onSubmit={authenticate}>
+      <div className="mb-2 p-3 rounded-xl bg-[var(--soft)] border border-[var(--line)] text-xs flex flex-col gap-2">
+        <div className="flex justify-between items-center">
+          <strong className="text-[var(--ink)] font-bold">Demo Test Account</strong>
+          <button
+            type="button"
+            className="text-xs font-semibold text-[var(--accent-ink)] hover:underline cursor-pointer bg-transparent border-0 p-0"
+            onClick={() => {
+              setSigninEmail('admin@scribeops.test');
+              setSigninPassword('SecurePassword123!');
+              setMessage('Test credentials filled. Click "Sign in" below.');
+            }}
+          >
+            Fill into form
+          </button>
+        </div>
+        <div className="grid gap-1 font-mono text-[var(--ink)]">
+          <div>Email: <strong className="select-all">admin@scribeops.test</strong></div>
+          <div>Password: <strong className="select-all">SecurePassword123!</strong></div>
+        </div>
       </div>
       <p className="auth-support">
-        {createAccount
-          ? 'Start a free 14-day workspace trial. No payment card is needed and nothing is charged automatically.'
-          : 'Continue with your Google account or sign in with your email and password.'}
+        Sign in with your email and password. New accounts and workspaces are created automatically (use at least 12 characters for a new password).
       </p>
-      <button type="button" className="button button--google" disabled={pending || googleBusy} onClick={() => void startGoogleAuth()}>
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#4285F4" d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.83z" />
-          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.9l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.27v3.1A12 12 0 0 0 12 24z" />
-          <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4.01-3.1z" />
-          <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75z" />
-        </svg>
-        <span>{googleBusy ? 'Waiting for Google…' : createAccount ? 'Continue with Google to create workspace' : 'Continue with Google'}</span>
-      </button>
-      {googleSetupNote && !googleAuth.available && <div className="auth-setup-note" role="status">
-        <strong>Google Sign-In is not configured on this server yet.</strong>
-        <span>Set <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> in your server environment, and authorize this callback URL in Google Cloud Console:</span>
-        {googleAuth.callbackUrl && <code>{googleAuth.callbackUrl}</code>}
-      </div>}
-      <div className="auth-divider" aria-hidden="true"><span>{createAccount ? 'or create with email' : 'or sign in with email'}</span></div>
-      {createAccount && <>
-        <Input label="Your name" name="displayName" placeholder="e.g. Alex Rivera" required maxLength={120} autoComplete="name" />
-        <Input label="Workspace name" name="workspace" placeholder="e.g. Northstar Studio" hint="Your company or team name shown in the sidebar." required maxLength={120} autoComplete="organization"
-          value={signupWorkspace} onChange={event => setSignupWorkspace(event.target.value)} />
-      </>}
-      <Input label={createAccount ? "Work email" : "Email"} name="email" type="email" placeholder="e.g. alex@example.com" autoComplete="username" required maxLength={254}
-        value={createAccount ? undefined : signinEmail} onChange={createAccount ? undefined : event => setSigninEmail(event.target.value)} />
-      {createAccount ? <>
-        <PasswordInput key="signup" label="Password" name="password" placeholder="Create a password" minLength={12} maxLength={256}
-          aria-describedby="signup-password-rules signup-password-strength" aria-invalid={passwordTooLong || undefined}
-          value={signupPassword} onChange={event => setSignupPassword(event.target.value)} autoComplete="new-password" required />
-        <div className="auth-password-help">
-          <p id="signup-password-rules" className="auth-support">Use at least 12 characters. A longer phrase with unrelated words is easier to remember.</p>
-          <p id="signup-password-strength" role="status" className="auth-support">
-            {strength > 0 && <>Strength estimate: {['', 'Weak', 'Fair', 'Strong'][strength]}. </>}
-            {passwordTooLong ? 'Shorten the password for the characters used.' : signupPassword && (signupPassword.length < 12
-              ? 'Minimum length not met.' : 'Minimum length met.')}
-          </p>
-          {strength > 0 && <meter aria-label="Password strength estimate" min={0} max={3} value={strength} />}
-        </div>
-        <PasswordInput label="Confirm password" name="passwordConfirmation" placeholder="Repeat password to confirm"
-          hint="Enter the same password a second time to make sure both match." autoComplete="new-password"
-          required minLength={12} maxLength={256} value={signupConfirmation}
-          onChange={event => setSignupConfirmation(event.target.value)}
-          aria-invalid={passwordMismatch || undefined} aria-describedby="signup-password-match" />
-        <p id="signup-password-match" role="status" className="auth-support">
-          {signupConfirmation && (passwordMismatch ? 'Passwords do not match.' : 'Passwords match.')}
-        </p>
-        <div className="auth-consent">
-          <label><input ref={termsCheckbox} type="checkbox" name="acceptTerms" required checked={acceptTerms} onChange={event => setAcceptTerms(event.target.checked)} /> I agree to the Terms and Privacy Policy.</label>
-          <div className="flex flex-wrap gap-x-3"><a className="text-link" href={sitePath('/policies#terms')}>Read the Terms</a><a className="text-link" href={sitePath('/policies#privacy')}>Read the Privacy Policy</a></div>
-        </div>
-      </> : <>
-        <PasswordInput key="signin" label="Password" name="password" placeholder="Enter your password" autoComplete="current-password" required
-          value={signinPassword} onChange={event => setSigninPassword(event.target.value)} />
-        <a className="text-link auth-recovery" href={sitePath('/forgot-password')}>Forgot password?</a>
-      </>}
-      {!createAccount && new URLSearchParams(location.search).has('google-sign-in') && <p role="alert">Google sign-in was unsuccessful. Use a verified Gmail account already registered with ScribeOps, or sign in with your password.</p>}
-      <Button type="submit" tone="primary" disabled={pending || googleBusy}>{createAccount ? 'Create workspace' : 'Sign in'}</Button>
-      <Button tone="quiet" onClick={() => {
-        setCreateAccount(!createAccount);
-        setSignupPassword('');
-        setSignupConfirmation('');
-        setError('');
-        setGoogleSetupNote(false);
-      }} disabled={pending || googleBusy}>{createAccount ? 'Use an existing account' : 'Create a workspace'}</Button>
+      <Input label="Email" name="email" type="email" placeholder="e.g. alex@example.com" autoComplete="username" required maxLength={254}
+        value={signinEmail} onChange={event => setSigninEmail(event.target.value)} />
+      <PasswordInput key="signin" label="Password" name="password" placeholder="Enter your password" autoComplete="current-password" required
+        value={signinPassword} onChange={event => setSigninPassword(event.target.value)} />
+      <a className="text-link auth-recovery" href={sitePath('/forgot-password')}>Forgot password?</a>
+      <Button type="submit" tone="primary" disabled={pending}>Sign in</Button>
     </form>}
-    {session && (page === 'settings' || !workspace) && !session.emailVerified && <form className="panel settings-panel" onSubmit={(event) => {
-      event.preventDefault();
-      const token = String(new FormData(event.currentTarget).get('token') ?? '').trim();
-      void run(async () => {
-        await api('/auth/email-verification/confirm', 'POST', { token });
-        setSession({ ...session, emailVerified: true });
-        setMessage('Email verified.');
-      });
-    }}>
-      <h2>Verify your email</h2>
-      <p>Verify {session.email} to use AI drafting.</p>
-      <Button disabled={pending} onClick={() => void run(async () => {
-        await api('/auth/email-verification', 'POST');
-        setMessage('Verification email requested.');
-      })}>Send verification code</Button>
-      <Input label="Verification code" name="token" autoComplete="one-time-code" required maxLength={64} />
-      <Button type="submit" disabled={pending}>Verify email</Button>
-    </form>}
-    {session && (page === 'settings' || !workspace) && <AccountTools onDeleted={() => {
-      clearOfflinePointer();
-      setSession(null); setWorkspace(null); setDraft(null); setMemory(''); setMessage('Account deleted.');
-    }} />}
-    {session && verificationSent && !session.emailVerified && <section className="panel settings-panel">
-      <h2>Check your email</h2><p>Open the verification link when it arrives at {session.email}.</p>
-    </section>}
     {workspace && <div key={page + ':' + (editorVisible && draft ? draft.id : 'no-draft')} className="m3-page-transition">
       {page === 'overview' && !readOnly && trialDays !== null && <div className="trial-banner" role="status">
         <strong>Trial: {trialDays} {trialDays === 1 ? 'day' : 'days'} left</strong><a className="text-link" href="#billing">See trial details</a>
       </div>}
-      {welcome && page === 'overview' && !readOnly && <WorkspaceWelcome workspace={workspace.name} busy={pending}
-        onClose={() => setWelcome(false)} onSave={details => void run(async () => {
-          const next = await api<Pick<WorkspaceData, 'memory' | 'memoryRevision' | 'memorySavedAt'>>(path + '/memory', 'PUT', {
-            memory: [workspace.memory, details].filter(Boolean).join('\n\n'), revision: workspace.memoryRevision,
-          });
-          setWorkspace({ ...workspace, ...next });
-          setMemory(next.memory);
-          setWelcome(false);
-          setMessage('Business Memory saved.');
-        })} />}
       {readOnly && <p className="tag tag--warning">Your free trial has ended. Paid plans are opening soon. Your documents are safe.</p>}
       {session && session.workspaces.length > 1 && <Select label="Active workspace" value={workspace.id} disabled={pending}
         onChange={(event) => {
@@ -838,20 +1009,158 @@ export default function Workspace() {
             const next = await api<WorkspaceData>('/workspaces/' + id);
             clearOfflinePointer();
             setSummary(null); setSummaryFailed(false); setSelectedTemplate(null);
-            setWorkspace(next); setMemory(next.memory); setDraft(null);
+            setWorkspace(next); setMemory(next.memory); activeDraft.current = null; setDraft(null);
           });
         }}>
         {session.workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </Select>}
       {page === 'overview' && (summaryFailed ? <State kind="error" title="Workspace totals could not be loaded">
         <Button onClick={() => setSummaryRetry((count) => count + 1)}>Retry</Button>
-      </State> : summary && summary.workspaceId === workspaceId ? <WorkspaceHome summary={summary.counts} canEdit={canEdit} emailVerified={Boolean(session?.emailVerified)} pending={pending || Boolean(draft)} onOpen={openDocument}
-        onCreate={kind => { setKind(kind); setSelectedTemplate(null); location.hash = 'create'; }}
-        onCreateSample={canEdit && !draft ? createSampleSop : undefined} />
+      </State> : summary && summary.workspaceId === workspaceId ? <WorkspaceHome summary={summary.counts} canEdit={canEdit} pending={pending} onOpen={openDocument}
+        onCreate={(nextKind) => {
+          setKind(nextKind);
+          setSelectedTemplate(null);
+          if (nextKind !== 'report' && canEdit) {
+            void run(async () => {
+              const created = await api<Draft>(path + '/documents', 'POST', { kind: nextKind, title: `Untitled ${kinds[nextKind] ?? 'Document'}` });
+              await loadWorkspace(workspace.id, workspace.documentPage);
+              setWizardFlag(workspace.id, created.id);
+              editedDocument.current = null;
+              setRemoteDraft(null);
+              setRecoveryConflict(false);
+              setLocalNotice('');
+              setSummary(null);
+              setSummaryRetry((c) => c + 1);
+              activeDraft.current = created;
+              setDraft(created);
+              setDirtyDraftId(null);
+              location.hash = documentRoute(created.id);
+            });
+          } else {
+            location.hash = 'create';
+          }
+        }} />
         : <State kind="loading" title="Loading workspace totals…" />)}
-      {page === 'profiles' && <MemoryProfiles key={'clients-' + workspace.id} workspaceId={workspace.id}
-        owner={workspace.role === 'owner' && !readOnly} clientsOnly />}
-      {page === 'memory' && <MemoryProfiles key={'memory-' + workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner' && !readOnly} />}
+      {page === 'memory' && (
+        <div className="workspace-page-stack workspace-overview-stack">
+          <div role="tablist" aria-label="Business Memory sections" className="segmented-control memory-tabs">
+            <button
+              type="button"
+              role="tab"
+              className="segmented-tab"
+              aria-selected={memoryTab === 'guidance'}
+              onClick={() => setMemoryTab('guidance')}
+            >
+              Team guidance
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="segmented-tab"
+              aria-selected={memoryTab === 'profiles'}
+              onClick={() => setMemoryTab('profiles')}
+            >
+              Profiles
+            </button>
+          </div>
+
+          {memoryTab === 'guidance' ? (
+            <form
+              className="panel settings-panel"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!memoryDirty) return;
+                void run(async () => {
+                  const next = await api<Pick<WorkspaceData, 'memory' | 'memoryRevision' | 'memorySavedAt'>>(path + '/memory', 'PUT', {
+                    memory: serializedMemory,
+                    revision: workspace.memoryRevision,
+                  });
+                  setWorkspace({ ...workspace, ...next });
+                  setMemory(next.memory);
+                  setMessage('Business Memory saved.');
+                });
+              }}
+            >
+              <h2>Team guidance</h2>
+              <p className="muted">Save shared standards your team can include when drafting documents.</p>
+              <div className="memory-structured-grid">
+                <label className="field">
+                  <span>What we do</span>
+                  <textarea
+                    rows={3}
+                    value={memoryFields.whatWeDo}
+                    maxLength={2000}
+                    placeholder="e.g. B2B operations consulting for growing service teams"
+                    readOnly={workspace.role !== 'owner' || readOnly}
+                    onChange={(event) => updateMemoryField('whatWeDo', event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Tone</span>
+                  <textarea
+                    rows={3}
+                    value={memoryFields.tone}
+                    maxLength={1500}
+                    placeholder="e.g. Clear, direct, friendly, active voice"
+                    readOnly={workspace.role !== 'owner' || readOnly}
+                    onChange={(event) => updateMemoryField('tone', event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Rules</span>
+                  <textarea
+                    rows={3}
+                    value={memoryFields.rules}
+                    maxLength={2000}
+                    placeholder="e.g. Name an owner role and sign-off step in every procedure"
+                    readOnly={workspace.role !== 'owner' || readOnly}
+                    onChange={(event) => updateMemoryField('rules', event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Words to avoid</span>
+                  <textarea
+                    rows={3}
+                    value={memoryFields.wordsToAvoid}
+                    maxLength={1000}
+                    placeholder="e.g. synergy, utilize, ASAP"
+                    readOnly={workspace.role !== 'owner' || readOnly}
+                    onChange={(event) => updateMemoryField('wordsToAvoid', event.target.value)}
+                  />
+                </label>
+              </div>
+              <label className="field workspace-notes">
+                <span>Existing notes</span>
+                <textarea
+                  rows={4}
+                  value={memoryFields.notes}
+                  maxLength={4000}
+                  placeholder="Any additional team notes or legacy guidance preserved here"
+                  readOnly={workspace.role !== 'owner' || readOnly}
+                  onChange={(event) => updateMemoryField('notes', event.target.value)}
+                />
+              </label>
+              {workspace.memorySavedAt && (
+                <p className="muted text-xs">
+                  Last saved{' '}
+                  <time dateTime={workspace.memorySavedAt}>
+                    {new Date(workspace.memorySavedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </time>
+                </p>
+              )}
+              {workspace.role === 'owner' && !readOnly && (
+                <div>
+                  <Button type="submit" tone="primary" disabled={pending || !memoryDirty}>
+                    Save Business Memory
+                  </Button>
+                </div>
+              )}
+            </form>
+          ) : (
+            <MemoryProfiles key={'memory-' + workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner' && !readOnly} />
+          )}
+        </div>
+      )}
       {page === 'team' && <TeamTools key={'team-' + workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner' && !readOnly} onJoined={async (id) => {
         const next = await api<Session>('/workspaces');
         const joined = await api<WorkspaceData>('/workspaces/' + id);
@@ -859,56 +1168,50 @@ export default function Workspace() {
         setSession(next); setWorkspace(joined); setMemory(joined.memory); setDraft(null); setSummary(null); setSelectedTemplate(null);
         location.hash = 'workspace';
       }} />}
-      {page === 'settings' && <>
-        {workspace.role === 'owner' && <MailQueueStatus workspaceId={workspace.id} />}
-        <PrivacySettings />
+      {page === 'settings' && <div className="workspace-page-stack workspace-overview-stack">
         <section className="panel settings-panel">
-          <h2>Appearance</h2>
-          <p>System follows your device’s appearance preference.</p>
+          <h2>Theme</h2>
+          <p className="muted">System follows your device’s appearance preference.</p>
           {themeControl}
-          <p role="status">{saved === null ? '' : saved ? 'Theme preference saved.' : 'The theme is active for this visit.'}</p>
+          {saved !== null && <p role="status" className="muted text-xs">{saved ? 'Theme preference saved.' : 'The theme is active for this visit.'}</p>}
         </section>
-        {workspace.role === 'owner' && !readOnly && <WorkspaceBrand key={'brand-' + workspace.id} workspaceId={workspace.id} />}
-      </>}
+        <PrivacySettings />
+        <DataExportTools />
+        {session && <AccountTools onDeleted={() => {
+          setAuthToken(null);
+          clearOfflinePointer();
+          setSession(null); setWorkspace(null); activeDraft.current = null; setDraft(null); setMemory(''); setMessage('Account deleted.');
+        }} />}
+      </div>}
       {page === 'billing' && <Billing key={workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner'} />}
       {page === 'help' && <WorkspaceHelp />}
       {page === 'templates' && <TemplateLibrary key={workspace.id} workspaceId={workspace.id} owner={workspace.role === 'owner'}
-        canEdit={canEdit && !draft} onSelect={(item) => { setSelectedTemplate(item); location.hash = 'create'; }} />}
-
-      {page === 'memory' && <form className="panel settings-panel" onSubmit={(event) => {
-        event.preventDefault();
-        void run(async () => {
-          const next = await api<Pick<WorkspaceData, 'memory' | 'memoryRevision' | 'memorySavedAt'>>(path + '/memory', 'PUT', {
-            memory, revision: workspace.memoryRevision,
-          });
-          setWorkspace({ ...workspace, ...next });
-          setMessage('Business Memory saved.');
-        });
-      }}>
-        <h2>Workspace guidance</h2>
-        <p>Save guidance the whole team can choose to use when drafting.</p>
-        <label className="field workspace-notes">Workspace notes
-          <textarea rows={6} value={memory} maxLength={8000} readOnly={workspace.role !== 'owner' || readOnly} onChange={(event) => setMemory(event.target.value)} />
-        </label>
-        {workspace.memorySavedAt && <p>Last saved <time dateTime={workspace.memorySavedAt}>{new Date(workspace.memorySavedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></p>}
-        {workspace.role === 'owner' && !readOnly && <Button type="submit" disabled={pending}>Save Business Memory</Button>}
-      </form>}
-      {page === 'create' && (canEdit ? draft ? <section className="panel settings-panel">
-        <h2>A document is open</h2>
-        <a className="text-link" href={documentRoute(draft.id)}>Return to {draft.title}</a>
-      </section> : <form className="settings-panel creation-form" onSubmit={(event) => {
+        canEdit={canEdit} onSelect={(item) => { setSelectedTemplate(item); location.hash = 'create'; }} />}
+      {page === 'create' && (canEdit ? <form className="workspace-page-stack panel settings-panel creation-form" onSubmit={(event) => {
           event.preventDefault();
           const fields = Object.fromEntries(new FormData(event.currentTarget));
+          const isDirectWizard = kind !== 'report' && !selectedTemplate;
           void run(async () => {
             const next = await api<Draft>(path + '/documents', 'POST', {
-              ...fields, templateId: selectedTemplate?.id,
+              ...fields,
+              title: isDirectWizard ? `Untitled ${kinds[kind] ?? 'Document'}` : fields.title,
+              templateId: selectedTemplate?.id,
             });
             await loadWorkspace(workspace.id, workspace.documentPage);
-           
+            if (next.kind !== 'report' && !selectedTemplate) {
+              setWizardFlag(workspace.id, next.id);
+            }
+            editedDocument.current = null;
+            setRemoteDraft(null);
+            setRecoveryConflict(false);
+            setLocalNotice('');
+            setSummary(null);
+            setSummaryRetry((c) => c + 1);
+            activeDraft.current = next;
             setDraft(next);
             setDirtyDraftId(null);
             setSelectedTemplate(null);
-            setMessage('Draft created.');
+            setMessage(isDirectWizard ? '' : 'Draft created.');
             location.hash = documentRoute(next.id);
           });
         }}>
@@ -935,289 +1238,451 @@ export default function Workspace() {
             </div>
           </fieldset>
           </>}
-          <Input key={selectedTemplate?.id ?? "new"} label="New document title" hint="Give this document a clear name your team can recognize later." name="title" defaultValue={selectedTemplate?.title ?? ""} required maxLength={160} />
-          {selectedTemplate && <TemplateClient key={workspace.id + selectedTemplate.id} workspaceId={workspace.id} />}
-          <Button type="submit" tone="primary" disabled={pending}>Create draft</Button>
+          {(kind === 'report' || selectedTemplate) && (
+            <Input key={selectedTemplate?.id ?? "new"} label="New document title" hint="Give this document a clear name your team can recognize later." name="title" defaultValue={selectedTemplate?.title ?? ""} required maxLength={160} />
+          )}
+          <div>
+            <Button type="submit" tone="primary" disabled={pending}>
+              {kind !== 'report' && !selectedTemplate ? `Start ${kinds[kind]} wizard` : 'Create draft'}
+            </Button>
+          </div>
         </form> : <State kind="empty" title="Document creation requires editor access">
           <a className="text-link" href="#documents">Browse documents</a>
         </State>)}
       {page === 'documents' && <>
-      {!editorVisible && <section className="panel settings-panel document-library" aria-label="Workspace documents">
-        {draft && <a className="text-link" href={documentRoute(draft.id)}>Return to {draft.title}</a>}
+      {!editorVisible && <section className="workspace-page-stack panel settings-panel document-library" aria-label="Workspace documents">
         <div className="onboarding-head">
           <div>
             <h2>Document library</h2>
-            <p className="muted">{workspace.documentPage.total} {workspace.documentPage.total === 1 ? 'document' : 'documents'}</p>
+            <p className="muted tabular-nums">{workspace.documentPage.total} {workspace.documentPage.total === 1 ? 'document' : 'documents'}</p>
           </div>
           {canEdit && <a className="button button--primary" href="#create">Create document</a>}
         </div>
-        <form key={workspace.id + JSON.stringify(workspace.documentPage)} className="library-filters" onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          void run(() => loadWorkspace(workspace.id, {
-            search: String(fields.get('search') ?? ''),
-            kind: String(fields.get('filterKind') ?? ''),
-            status: String(fields.get('status') ?? ''),
-            sort: String(fields.get('sort') ?? 'updated'),
-            client: String(fields.get('client') ?? ''),
-          }));
-        }}>
+        <div className="library-filters">
           <div className="library-search-field">
-            <Input label="Search document titles" name="search" type="search" placeholder="Search by document title" maxLength={160} defaultValue={workspace.documentPage.search} />
+            <Input
+              label="Search document titles"
+              name="search"
+              type="search"
+              placeholder="Search by document title"
+              maxLength={160}
+              value={docSearchInput}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDocSearchInput(value);
+                if (memorySearchDebounce !== null) window.clearTimeout(memorySearchDebounce);
+                setMemorySearchDebounce(window.setTimeout(() => {
+                  void loadWorkspace(workspace.id, { ...workspace.documentPage, search: value });
+                }, 220));
+              }}
+            />
           </div>
-          <Select label="Filter by document type" name="filterKind" defaultValue={workspace.documentPage.kind} onChange={(event) => {
-            const form = event.currentTarget.form;
-            if (!form) return;
-            const fields = new FormData(form);
-            void run(() => loadWorkspace(workspace.id, {
-              search: String(fields.get('search') ?? ''),
-              kind: String(fields.get('filterKind') ?? ''),
-              status: String(fields.get('status') ?? ''),
-              sort: String(fields.get('sort') ?? 'updated'),
-              client: String(fields.get('client') ?? ''),
-            }));
-          }}>
+          <Select
+            label="Filter by document type"
+            name="filterKind"
+            value={workspace.documentPage.kind}
+            onChange={(event) => {
+              void run(() => loadWorkspace(workspace.id, { ...workspace.documentPage, search: docSearchInput, kind: event.target.value }));
+            }}
+          >
             <option value="">All types</option>
             {Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </Select>
-          <Select label="Filter by document status" name="status" defaultValue={workspace.documentPage.status} onChange={(event) => {
-            const form = event.currentTarget.form;
-            if (!form) return;
-            const fields = new FormData(form);
-            void run(() => loadWorkspace(workspace.id, {
-              search: String(fields.get('search') ?? ''),
-              kind: String(fields.get('filterKind') ?? ''),
-              status: String(fields.get('status') ?? ''),
-              sort: String(fields.get('sort') ?? 'updated'),
-              client: String(fields.get('client') ?? ''),
-            }));
-          }}>
+          <Select
+            label="Filter by document status"
+            name="status"
+            value={workspace.documentPage.status}
+            onChange={(event) => {
+              void run(() => loadWorkspace(workspace.id, { ...workspace.documentPage, search: docSearchInput, status: event.target.value }));
+            }}
+          >
             <option value="">All statuses</option>
             <option value="draft">Draft</option>
             <option value="needs-review">Needs review</option>
             <option value="approved">Approved</option>
             <option value="archived">Archived</option>
           </Select>
-          <Select label="Filter by client" name="client" defaultValue={workspace.documentPage.client} onChange={(event) => {
-            const form = event.currentTarget.form;
-            if (!form) return;
-            const fields = new FormData(form);
-            void run(() => loadWorkspace(workspace.id, {
-              search: String(fields.get('search') ?? ''),
-              kind: String(fields.get('filterKind') ?? ''),
-              status: String(fields.get('status') ?? ''),
-              sort: String(fields.get('sort') ?? 'updated'),
-              client: String(fields.get('client') ?? ''),
-            }));
-          }}>
-            <option value="">All clients</option>
-            {workspace.documentClients.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </Select>
-          <Select label="Sort documents" name="sort" defaultValue={workspace.documentPage.sort} onChange={(event) => {
-            const form = event.currentTarget.form;
-            if (!form) return;
-            const fields = new FormData(form);
-            void run(() => loadWorkspace(workspace.id, {
-              search: String(fields.get('search') ?? ''),
-              kind: String(fields.get('filterKind') ?? ''),
-              status: String(fields.get('status') ?? ''),
-              sort: String(fields.get('sort') ?? 'updated'),
-              client: String(fields.get('client') ?? ''),
-            }));
-          }}>
+          <Select
+            label="Sort documents"
+            name="sort"
+            value={workspace.documentPage.sort}
+            onChange={(event) => {
+              void run(() => loadWorkspace(workspace.id, { ...workspace.documentPage, search: docSearchInput, sort: event.target.value }));
+            }}
+          >
             <option value="updated">Recently updated</option>
             <option value="title">Title</option>
           </Select>
-          <div className="flex flex-wrap gap-2"><Button type="submit">Apply filters</Button>
-            <Button disabled={pending} onClick={() => void run(() => loadWorkspace(workspace.id))}>Clear filters</Button></div>
-        </form>
+          {docFiltersActive && (
+            <div className="flex items-end">
+              <Button
+                tone="neutral"
+                disabled={pending}
+                onClick={() => {
+                  setDocSearchInput('');
+                  void run(() => loadWorkspace(workspace.id));
+                }}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
+        </div>
         {workspace.documents.length === 0 ? <State kind="empty" title="No matching documents">
-          <p className="muted">Try clearing a filter or create a new document above.</p>
+          <p className="muted">Try clearing filters or create a new document above.</p>
         </State> :
           <ul>{workspace.documents.map((item) => <li key={item.id} className="library-item">
-            <Button tone="quiet" disabled={pending} onClick={() => openDocument(item.id)}>{item.title} · {item.archived ? 'Archived' : documentStatusLabels[item.status]}</Button>
-            <span className="library-item-meta">{kinds[item.kind]}</span>
+            <Button tone="quiet" disabled={pending} onClick={() => openDocument(item.id)}>
+              {item.title} · {item.archived ? 'Archived' : documentStatusLabels[item.status]}
+            </Button>
+            <span className="library-item-meta">
+              <span>{kinds[item.kind]}</span>
+              {item.updatedAt && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <time dateTime={item.updatedAt}>
+                    {new Date(item.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </time>
+                </>
+              )}
+            </span>
           </li>)}</ul>}
         {(workspace.documentPage.page > 1 || workspace.documentPage.hasNext) &&
           <nav aria-label="Document pages" className="flex flex-wrap items-center gap-2">
             <Button disabled={pending || workspace.documentPage.page === 1} onClick={() =>
               void run(() => loadWorkspace(workspace.id, workspace.documentPage, workspace.documentPage.page - 1))}>Previous</Button>
-            <span role="status">Page {workspace.documentPage.page}</span>
+            <span role="status" className="tabular-nums">Page {workspace.documentPage.page}</span>
             <Button disabled={pending || !workspace.documentPage.hasNext} onClick={() =>
               void run(() => loadWorkspace(workspace.id, workspace.documentPage, workspace.documentPage.page + 1))}>Next</Button>
           </nav>}
       </section>}
       {draft && <div hidden={!editorVisible}>
-      <div className={canEdit && !draft.archived && draft.status !== 'approved' ? 'editor-workspace-grid editor-workspace-grid--split' : 'editor-workspace-grid'}>
-      <div className="editor-side-column">
-        {draft && canEdit && !draft.archived && draft.status !== 'approved' && (draft.kind === 'report' ? <ClientReport key={'report-' + draft.id} workspaceId={workspace.id} documentId={draft.id}
-          currentText={draft.content} disabled={pending || syncing || !online || conflict} onDraft={(content) => applyGeneratedText(draft.id, content)} />
-          : <DocumentGuide key={'guide-' + draft.id} workspaceId={workspace.id} documentId={draft.id} kind={draft.kind}
-            currentText={draft.content} disabled={pending || syncing || !online || conflict} onDraft={(content) => applyGeneratedText(draft.id, content)} />)}
-        {draft?.kind === 'sop' && !pending && !syncing && !conflict && draft.status !== 'approved' && !draft.archived && canEdit &&
-          <DocumentSections content={draft.content} onChange={content => editDocument({ ...draft, content })} />}
-        {draft && <DocumentHistory key={'history-' + draft.id + ':' + draft.revision}
-          path={path + '/documents/' + draft.id + '/revisions'} currentRevision={draft.revision}
-          onRestore={canEdit && online && !syncing && !recoveryConflict && !draft.archived ? revision => void run(async () => {
-            const restored = await api<Draft>(path + '/documents/' + draft.id + '/revisions/' + revision + '/restore', 'POST', { currentRevision: draft.revision });
-            setDraft(restored);
+      {useSopWizard ? (
+        <DocumentGuide
+          key={'guide-' + draft.id}
+          workspaceId={workspace.id}
+          documentId={draft.id}
+          kind={draft.kind}
+          documentTitle={draft.title}
+          draftRevision={draft.revision}
+          draftStatus={draft.status}
+          currentText={draft.content}
+          disabled={pending || syncing || !online || conflict}
+          canApprove={workspace.role === 'owner' && canEdit}
+          onDraft={(content) => applyGeneratedText(draft.id, content)}
+          onSyncDraft={(next) => {
+            const updated: Draft = {
+              ...next,
+              kind: draft.kind,
+            };
+            setDraft(updated);
             setDirtyDraftId(null);
-            setMessage('Earlier revision restored as a draft.');
-            await loadWorkspace(workspace.id, workspace.documentPage);
-          }) : undefined} />}
-      </div>
-      <div className="editor-main-column">
-      {!online && draft && <p className="tag tag--warning" role="status">{canEdit && !draft.archived && draft.status !== 'approved'
-        ? 'You are offline. Changes to this document stay in this tab and will save when you reconnect.' : 'You are offline. Reconnect to use this document online.'}</p>}
-      {online && draft && localNotice && <p className="status-banner" role="status">{localNotice}</p>}
-      {draft && remoteDraft && <section className="panel settings-panel" aria-label="Document edit conflict">
-        <h3>A newer version was saved</h3>
-        <p role="status">Your edits are still in the editor. Compare the saved version before choosing which text to keep.</p>
-        <Input label="Saved document title" value={remoteDraft.title} readOnly />
-        <label className="field">Latest saved text<textarea value={remoteDraft.content} readOnly /></label>
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={!canEdit || remoteDraft.archived || remoteDraft.status === 'approved'} onClick={() => {
-            editDocument({ ...remoteDraft, title: draft.title, content: draft.content });
-            setRemoteDraft(null);
-            setLocalNotice('Your text is ready to review and save.');
-          }}>Keep my edits</Button>
-          <Button onClick={() => {
-            if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
-            if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
+            void loadWorkspace(workspace.id, workspace.documentPage);
+          }}
+          onWriteManually={() => {
+            clearWizardFlag(workspace.id, draft.id);
+            setManualEditorIds((prev) => ({ ...prev, [draft.id]: true }));
+          }}
+          onComplete={(next, status) => {
+            clearWizardFlag(workspace.id, draft.id);
+            activeDraft.current = null;
+            setDraft(null);
+            setDirtyDraftId(null);
             editedDocument.current = null;
-            setDirtyDraftId(null);
-            setDraft(remoteDraft);
-            setRemoteDraft(null);
-            setLocalNotice('Saved version restored in the editor.');
-          }}>Use latest saved version</Button>
-        </div>
-      </section>}
-      {draft && recoveryConflict && <div className="flex flex-wrap gap-2">
-        <Button disabled={pending || syncing || !online} onClick={() => {
-          setRecoveryConflict(false);
-          setLocalNotice('Recovered text kept in the editor. Save it when you are ready.');
-        }}>Keep recovered text</Button>
-        <Button disabled={pending || syncing || !online} onClick={() => void run(async () => {
-          const saved = await api<Draft>(path + '/documents/' + draft.id);
-          if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
-          if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
-          editedDocument.current = null;
-          setDirtyDraftId(null);
-          setDraft(saved);
-          setRecoveryConflict(false);
-          setLocalNotice('Saved version restored in the editor.');
-        })}>Use saved version</Button>
-      </div>}
-      {draft && <form className="panel settings-panel" onSubmit={(event) => {
-        event.preventDefault();
-        const submitter = (event.nativeEvent as SubmitEvent).submitter;
-        const value = submitter?.getAttribute('value');
-        const status = value === 'approved' || value === 'needs-review' ? value : 'draft';
-        if (!navigator.onLine || savingDraft.current || syncing || conflict) return;
-        void run(async () => {
-          savingDraft.current = true;
-          try {
-            const next = await api<Draft>(path + '/documents/' + draft.id, 'PUT', { ...draft, status });
-            setDraft(next);
-            setDirtyDraftId(null);
-            syncChannel.current?.postMessage('saved');
-          } catch (problem) {
-            if (!(problem instanceof ApiError) || problem.status !== 409) throw problem;
-            const latest = await api<Draft>(path + '/documents/' + draft.id);
-            editedDocument.current = draft;
-            applyRemoteDraft(latest);
-            return;
-          } finally { savingDraft.current = false; }
-          if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
-          if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
-          editedDocument.current = null;
-          setLocalNotice('');
-          setMessage(status === 'approved' ? 'Document approved.' : status === 'needs-review' ? 'Document sent for review.' : 'Draft saved.');
-          await loadWorkspace(workspace.id, workspace.documentPage);
-        });
-      }}>
-        <div className="editor-header-row">
-          <h2>{kinds[draft.kind]} · {draft.archived ? 'Archived' : documentStatusLabels[draft.status]}</h2>
-          <span className={dirtyDraftId === draft.id ? 'editor-save-state editor-save-state--dirty' : 'editor-save-state editor-save-state--saved'}>
-            {draft.archived ? 'Archived · Read-only' : draft.status === 'approved' ? 'Approved · Ready for PDF'
-              : dirtyDraftId === draft.id ? 'Unsaved edits in this tab' : 'All saved changes synced'}
-          </span>
-        </div>
-        <Input label="Document title" value={draft.title} required readOnly={!canEdit || draft.archived || draft.status === 'approved' || pending || syncing || conflict} maxLength={160}
-          onChange={(event) => editDocument({ ...draft, title: event.target.value })} />
-        <div className="editor-mode-toolbar">
-          <div role="tablist" aria-label="Editor view" className="segmented-control">
-            <button type="button" role="tab" className="segmented-tab" aria-selected={editorMode === 'edit'}
-              onClick={() => setEditorMode('edit')}>
-              <Pencil size={15} aria-hidden="true" /> Edit text
-            </button>
-            <button type="button" role="tab" className="segmented-tab" aria-selected={editorMode === 'preview'}
-              onClick={() => setEditorMode('preview')}>
-              <Eye size={15} aria-hidden="true" /> Preview look
-            </button>
-          </div>
-          <Button tone="neutral" onClick={() => void copyDraftText()} disabled={!draft.content}>
-            {copiedDocText ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-            {copiedDocText ? 'Copied' : 'Copy text'}
-          </Button>
-        </div>
-        {editorMode === 'edit' ? <>
-          {canEdit && !draft.archived && draft.status !== 'approved' && !pending && !syncing && !conflict && <div className="editor-format-helpers" aria-label="Formatting helpers">
-            <span>Quick insert</span>
-            <Button tone="quiet" onClick={() => appendFormatSnippet('1. New section\nWrite a short summary here.')}>+ Section</Button>
-            <Button tone="quiet" onClick={() => appendFormatSnippet('1) First step\n2) Next step')}>+ Steps</Button>
-            <Button tone="quiet" onClick={() => appendFormatSnippet('- Key point\n- Check before sharing')}>+ Bullets</Button>
-          </div>}
-          <label className="field">Document text
-            <textarea className="editor-textarea" value={draft.content} readOnly={!canEdit || draft.archived || draft.status === 'approved' || pending || syncing || conflict} maxLength={16000}
-              onChange={(event) => editDocument({ ...draft, content: event.target.value })} />
-            <span className="field-meta-row">
-              <span>{draft.content.length.toLocaleString()} / 16,000 characters</span>
-              <span>{draft.status === 'approved' ? 'Select Start a new draft to make changes.' : 'You can save a draft anytime to keep a revision.'}</span>
-            </span>
-          </label>
-        </> : <div className="editor-preview-pane p-0 border-0 bg-transparent" role="region" aria-label="Formatted document preview">
-          <FormattedDocumentPreview content={draft.content} onEditClick={() => setEditorMode('edit')} />
-        </div>}
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit && !draft.archived && draft.status === 'approved' && <Button type="submit" disabled={pending || syncing || !online}>Start a new draft</Button>}
-          {canEdit && !draft.archived && draft.status !== 'approved' && <>
-            <Button type="submit" disabled={pending || syncing || !online || conflict}>Save draft</Button>
-            <Button type="submit" value="needs-review" disabled={pending || syncing || conflict || !online || !draft.content.trim()}>Send for review</Button>
-          </>}
-          {workspace.role === 'owner' && canEdit && !draft.archived && draft.status !== 'approved' && <Button type="submit" value="approved" tone="primary" disabled={pending || syncing || conflict || !online || !draft.content.trim()}>
-            Approve document
-          </Button>}
-          {draft.status === 'approved' && <a className="button button--neutral" href={sitePath(`/api${path}/documents/${draft.id}/pdf`)}>Download approved PDF</a>}
-          {(canEdit || workspace.role === 'owner') && <details className="more-actions-menu">
-            <summary className="button button--neutral">More actions</summary>
-            <div className="more-actions-list">
-              {editorVisible && canEdit && !draft.archived && <SaveTemplate key={draft.id} title={draft.title} content={draft.content} pending={pending} onSave={async (title, content) => {
-                await api(path + '/templates', 'POST', { documentId: draft.id, title, content });
-                setMessage('Template saved.');
-              }} />}
-              {canEdit && <Button disabled={pending} onClick={() => void run(async () => {
-                await api<Draft>(path + '/documents/' + draft.id + '/duplicate', 'POST');
-                await loadWorkspace(workspace.id, workspace.documentPage);
-                setMessage('Saved text copied to a new draft.');
-              })}>Duplicate saved document</Button>}
-              {workspace.role === 'owner' && !readOnly && <Button disabled={pending || syncing || !online || conflict} onClick={() => void run(async () => {
-                const next = await api<Draft>(path + '/documents/' + draft.id + '/archive', 'PUT', {
-                  revision: draft.revision, archived: !draft.archived,
-                });
-                setDraft(next);
-                setDirtyDraftId(null);
-                await loadWorkspace(workspace.id, workspace.documentPage);
-                setMessage(next.archived ? 'Document archived.' : 'Document restored.');
-              })}>{draft.archived ? 'Restore document' : 'Archive saved document'}</Button>}
-              {workspace.role === 'owner' && <Button disabled={pending || syncing || !online || conflict} onClick={() => { setError(''); setConfirmDelete(true); }}>Delete document</Button>}
-            </div>
-          </details>}
-          <Button onClick={closeDocument} disabled={pending || syncing}>Close document</Button>
-        </div>
-      </form>}
-      </div>
-      </div>
+            setSummary(null);
+            setSummaryRetry((c) => c + 1);
+            setMessage(
+              status === 'approved'
+                ? `“${next.title}” approved and added to your Document Library.`
+                : `“${next.title}” sent for review.`,
+            );
+            void loadWorkspace(workspace.id, workspace.documentPage);
+            location.hash = 'documents';
+          }}
+        />
+      ) : (() => {
+        const docEditable = canEdit && !draft.archived && draft.status !== 'approved';
+        const statusLabel = draft.archived ? 'Archived' : draft.status === 'approved' ? 'Approved' : draft.status === 'needs-review' ? 'In review' : 'Draft';
+        const statusTone: DocumentBadgeTone = draft.archived ? 'archived' : draft.status === 'approved' ? 'approved' : draft.status === 'needs-review' ? 'review' : 'draft';
+        const primaryStatus: 'approved' | 'needs-review' = workspace.role === 'owner' ? 'approved' : 'needs-review';
+        const moreItems: DocumentMoreItem[] = [
+          {
+            key: 'copy',
+            label: copiedDocText ? 'Copied' : 'Copy text',
+            icon: copiedDocText ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />,
+            disabled: !draft.content,
+            onSelect: () => void copyDraftText(),
+          },
+          ...(canEdit && !draft.archived
+            ? [
+                {
+                  key: 'save-template',
+                  label: 'Save as template',
+                  icon: <BookmarkPlus size={16} aria-hidden="true" />,
+                  disabled: pending || syncing,
+                  onSelect: () => setSaveTemplateOpen(true),
+                },
+              ]
+            : []),
+          ...(canEdit
+            ? [
+                {
+                  key: 'duplicate',
+                  label: 'Duplicate',
+                  icon: <Files size={16} aria-hidden="true" />,
+                  disabled: pending || syncing,
+                  onSelect: () =>
+                    void run(async () => {
+                      await api<Draft>(path + '/documents/' + draft.id + '/duplicate', 'POST');
+                      await loadWorkspace(workspace.id, workspace.documentPage);
+                      setMessage('Saved text copied to a new draft.');
+                    }),
+                },
+              ]
+            : []),
+          ...(workspace.role === 'owner' && !readOnly
+            ? [
+                {
+                  key: 'archive',
+                  label: draft.archived ? 'Restore document' : 'Archive document',
+                  icon: draft.archived ? <ArchiveRestore size={16} aria-hidden="true" /> : <Archive size={16} aria-hidden="true" />,
+                  disabled: pending || syncing || !online || conflict,
+                  onSelect: () =>
+                    void run(async () => {
+                      const next = await api<Draft>(path + '/documents/' + draft.id + '/archive', 'PUT', {
+                        revision: draft.revision,
+                        archived: !draft.archived,
+                      });
+                      setDraft(next);
+                      setDirtyDraftId(null);
+                      await loadWorkspace(workspace.id, workspace.documentPage);
+                      setMessage(next.archived ? 'Document archived.' : 'Document restored.');
+                    }),
+                },
+              ]
+            : []),
+          ...(workspace.role === 'owner'
+            ? [
+                {
+                  key: 'delete',
+                  label: 'Delete document',
+                  icon: <Trash2 size={16} aria-hidden="true" />,
+                  tone: 'danger' as const,
+                  disabled: pending || syncing || !online || conflict,
+                  onSelect: () => {
+                    setError('');
+                    setConfirmDelete(true);
+                  },
+                },
+              ]
+            : []),
+        ];
+
+        const topBanners = (
+          <>
+            {!online && (
+              <p className="tag tag--warning" role="status">
+                {docEditable
+                  ? 'You are offline. Changes to this document stay in this tab and will save when you reconnect.'
+                  : 'You are offline. Reconnect to use this document online.'}
+              </p>
+            )}
+            {online && localNotice && (
+              <p className="status-banner" role="status">
+                {localNotice}
+              </p>
+            )}
+            {remoteDraft && (
+              <section className="panel settings-panel" aria-label="Document edit conflict">
+                <h3>A newer version was saved</h3>
+                <p role="status">Your edits are still in the editor. Compare the saved version before choosing which text to keep.</p>
+                <Input label="Saved document title" value={remoteDraft.title} readOnly />
+                <label className="field">
+                  Latest saved text
+                  <textarea value={remoteDraft.content} readOnly />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={!canEdit || remoteDraft.archived || remoteDraft.status === 'approved'}
+                    onClick={() => {
+                      editDocument({ ...remoteDraft, title: draft.title, content: draft.content });
+                      setRemoteDraft(null);
+                      setLocalNotice('Your text is ready to review and save.');
+                    }}
+                  >
+                    Keep my edits
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
+                      if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
+                      editedDocument.current = null;
+                      setDirtyDraftId(null);
+                      setDraft(remoteDraft);
+                      setRemoteDraft(null);
+                      setLocalNotice('Saved version restored in the editor.');
+                    }}
+                  >
+                    Use latest saved version
+                  </Button>
+                </div>
+              </section>
+            )}
+            {recoveryConflict && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={pending || syncing || !online}
+                  onClick={() => {
+                    setRecoveryConflict(false);
+                    setLocalNotice('Recovered text kept in the editor. Save it when you are ready.');
+                  }}
+                >
+                  Keep recovered text
+                </Button>
+                <Button
+                  disabled={pending || syncing || !online}
+                  onClick={() =>
+                    void run(async () => {
+                      const savedDoc = await api<Draft>(path + '/documents/' + draft.id);
+                      if (session) cacheLocalDraft(draftKey(session.email, workspace.id, draft.id), null);
+                      if (queuedDraft.current?.draft.id === draft.id) queuedDraft.current = null;
+                      editedDocument.current = null;
+                      setDirtyDraftId(null);
+                      setDraft(savedDoc);
+                      setRecoveryConflict(false);
+                      setLocalNotice('Saved version restored in the editor.');
+                    })
+                  }
+                >
+                  Use saved version
+                </Button>
+              </div>
+            )}
+          </>
+        );
+
+        const editPanelBeforeEditor =
+          docEditable && draft.kind === 'report' ? (
+            <details className="panel settings-panel report-builder-panel">
+              <summary className="font-semibold cursor-pointer">Client report metrics builder</summary>
+              <div className="mt-3">
+                <ClientReport
+                  key={'report-' + draft.id}
+                  workspaceId={workspace.id}
+                  documentId={draft.id}
+                  currentText={draft.content}
+                  disabled={pending || syncing || !online || conflict}
+                  onDraft={(nextContent) => applyGeneratedText(draft.id, nextContent)}
+                />
+              </div>
+            </details>
+          ) : undefined;
+
+        return (
+          <>
+            <DocumentReviewView
+              ariaLabel={`${kinds[draft.kind]}: ${draft.title}`}
+              title={draft.title}
+              statusLabel={statusLabel}
+              statusTone={statusTone}
+              kindLabel={kinds[draft.kind]}
+              showPaperHeader={true}
+              content={draft.content}
+              editMode={editorMode === 'edit'}
+              canEdit={canEdit}
+              isApproved={draft.status === 'approved'}
+              isArchived={draft.archived}
+              canApprove={workspace.role === 'owner' && canEdit}
+              saving={savingDraft.current || pending}
+              disabled={pending || syncing || !online || conflict}
+              downloadingPdf={downloadingPdf}
+              titleDisabled={pending || syncing || conflict}
+              editorDisabled={pending || syncing || conflict}
+              backLabel="Back"
+              backAriaLabel="Back to All Documents"
+              onBack={closeDocument}
+              onChangeMode={(edit) => setEditorMode(edit ? 'edit' : 'preview')}
+              onChangeTitle={(nextTitle) => editDocument({ ...draft, title: nextTitle })}
+              onChangeContent={(nextMarkdown) => editDocument({ ...draft, content: nextMarkdown })}
+              onSaveDraft={() => void saveDocumentStatus('draft')}
+              onPrimaryAction={() => void saveDocumentStatus(primaryStatus)}
+              onStartNewDraft={() => void saveDocumentStatus('draft')}
+              onDownloadPdf={() => void handleDownloadPdf()}
+              onOpenHistory={() => setHistoryOpen(true)}
+              moreItems={moreItems}
+              topBanners={topBanners}
+              editPanelBeforeEditor={editPanelBeforeEditor}
+              statusNotice={
+                dirtyDraftId === draft.id && docEditable ? 'Unsaved changes in this tab. Click Save draft to store a new revision.' : ''
+              }
+              changedSnippets={changedSnippets}
+              onClearChangedSnippets={() => setChangedSnippets([])}
+              showAiBar={true}
+              allowAi={allowGemini}
+              aiPrompt={aiPrompt}
+              onChangeAiPrompt={setAiPrompt}
+              aiRefining={aiRefining}
+              aiError={aiError}
+              undoCount={aiUndoStack.length}
+              onApplyAiRefine={() => void handleSavedDocAiRefine()}
+              onUndoAiRefine={() => void handleSavedDocAiUndo()}
+            />
+
+            {historyOpen && (
+              <Dialog
+                title="Revision history"
+                sheet
+                className="dialog--drawer"
+                fallbackFocus={main}
+                onClose={() => setHistoryOpen(false)}
+              >
+                <DocumentHistory
+                  key={'history-' + draft.id + ':' + draft.revision}
+                  drawerMode
+                  path={path + '/documents/' + draft.id + '/revisions'}
+                  currentRevision={draft.revision}
+                  onRestore={
+                    canEdit && online && !syncing && !recoveryConflict && !draft.archived
+                      ? (revision) =>
+                          void run(async () => {
+                            const restored = await api<Draft>(
+                              path + '/documents/' + draft.id + '/revisions/' + revision + '/restore',
+                              'POST',
+                              { currentRevision: draft.revision },
+                            );
+                            setDraft(restored);
+                            activeDraft.current = restored;
+                            setDirtyDraftId(null);
+                            setHistoryOpen(false);
+                            setEditorMode('preview');
+                            setMessage('Earlier revision restored as a draft.');
+                            await loadWorkspace(workspace.id, workspace.documentPage);
+                          })
+                      : undefined
+                  }
+                />
+              </Dialog>
+            )}
+
+            {saveTemplateOpen && (
+              <SaveTemplateDialog
+                key={'save-template-' + draft.id}
+                title={draft.title}
+                content={draft.content}
+                onClose={() => setSaveTemplateOpen(false)}
+                onSave={async (templateTitle, templateContent) => {
+                  await api(path + '/templates', 'POST', {
+                    documentId: draft.id,
+                    title: templateTitle,
+                    content: templateContent,
+                  });
+                  setMessage('Template saved.');
+                }}
+              />
+            )}
+          </>
+        );
+      })()}
       {confirmDelete && draft && <Dialog title="Delete document?" fallbackFocus={main} onClose={() => setConfirmDelete(false)}>
         <p>{readOnly || draft.archived ? draft.title + ' will be permanently deleted.' : draft.title + ' will move to Archived. You can undo this or restore it from the document list.'}</p>
         {error && <p role="alert">{error}</p>}
@@ -1242,17 +1707,23 @@ export default function Workspace() {
       </div>}
       </>}
     </div>}
-  </>;
+  </>);
   if (workspace) return <WorkspaceShell current={page} workspace={workspace.name} detail={workspace.role}
-    themeControl={<ThemeControl value={theme} onChange={changeTheme} />}
+    mobileMenuItems={mobileMenuItems}
     main={main} search={<WorkspaceSearch key={workspace.id} workspaceId={workspace.id} onDocument={openDocument} />} actions={headerActions} canCreate={canEdit}>{content}</WorkspaceShell>;
   if (!session) return <>
     <a className="skip-link" href="#account-content">Skip to content</a>
-    <PublicHeader account={createAccount ? 'signup' : 'signin'} theme={theme} changeTheme={changeTheme} />
+    <PublicHeader account="signin" theme={theme} changeTheme={changeTheme} />
     <main id="account-content" ref={main} tabIndex={-1} className="main-content launch-workspace auth-page">{content}</main>
   </>;
   return <main ref={main} tabIndex={-1} className="main-content launch-workspace">
-    <header className="section-heading"><strong>{brand.name}</strong><div className="flex flex-wrap gap-2">{headerActions}<ThemeControl value={theme} onChange={changeTheme} /></div></header>
+    <header className="section-heading"><strong>{brand.name}</strong><div className="flex flex-wrap gap-2">{headerActions}</div></header>
     {content}
+    <DataExportTools />
+    <AccountTools onDeleted={() => {
+      setAuthToken(null);
+      clearOfflinePointer();
+      setSession(null); setWorkspace(null); activeDraft.current = null; setDraft(null); setMemory(''); setMessage('Account deleted.');
+    }} />
   </main>;
 }

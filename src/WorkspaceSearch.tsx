@@ -17,6 +17,7 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
   const [response, setResponse] = useState<{ query: string; results: Results; failed?: boolean }>();
   const input = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -32,7 +33,9 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
       const typing = target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]'));
       if ((event.key === '/' && !typing) || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')) {
         event.preventDefault();
-        input.current?.focus();
+        setMobileExpanded(true);
+        setOpen(true);
+        window.requestAnimationFrame(() => input.current?.focus());
       }
     }
     window.addEventListener('keydown', shortcut);
@@ -70,47 +73,145 @@ export default function WorkspaceSearch({ workspaceId, onDocument }: {
     return () => { active = false; window.clearTimeout(timer); };
   }, [needle, open, workspaceId]);
 
-  return <div className="workspace-search" ref={area} onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={event => {
-    if (event.key === 'Escape' && open) {
-      event.preventDefault();
-      input.current?.focus();
-      setOpen(false);
-    }
-    if (open && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
-      const links = Array.from(area.current?.querySelectorAll<HTMLElement>('[data-search-item]') ?? []);
-      if (!links.length || (event.key === 'Enter' && event.target !== input.current)) return;
-      event.preventDefault();
-      const index = links.indexOf(document.activeElement as HTMLElement);
-      if (event.key === 'Enter') links[0].click();
-      else if (event.key === 'ArrowUp' && index <= 0) input.current?.focus();
-      else links[(index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
-    }
-  }}>
-    <div className="workspace-search-field">
-      <Search size={19} aria-hidden="true" />
-      <input ref={input} aria-label="Search documents, templates, help" type="search" value={query} maxLength={160}
-        placeholder={workspaceId ? "Search" : "Search documents, templates, help"} aria-controls={open ? resultsId : undefined}
-        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={event => { setQuery(event.target.value); setOpen(true); }} />
-      {!query && <kbd className="search-shortcut-hint" aria-hidden="true">/</kbd>}
-      {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus(); }}><X size={18} /></button>}
+  return (
+    <div
+      className={`workspace-search ${mobileExpanded ? 'workspace-search--expanded' : ''}`}
+      ref={area}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setOpen(false);
+          setMobileExpanded(false);
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && (open || mobileExpanded)) {
+          event.preventDefault();
+          setOpen(false);
+          setMobileExpanded(false);
+        }
+        if (open && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+          const links = Array.from(area.current?.querySelectorAll<HTMLElement>('[data-search-item]') ?? []);
+          if (!links.length || (event.key === 'Enter' && event.target !== input.current)) return;
+          event.preventDefault();
+          const index = links.indexOf(document.activeElement as HTMLElement);
+          if (event.key === 'Enter') links[0].click();
+          else if (event.key === 'ArrowUp' && index <= 0) input.current?.focus();
+          else links[(index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="button button--quiet workspace-search-trigger"
+        aria-label="Search documents, templates, and help"
+        aria-expanded={mobileExpanded}
+        onClick={() => {
+          setMobileExpanded(true);
+          setOpen(true);
+          window.requestAnimationFrame(() => input.current?.focus());
+        }}
+      >
+        <Search size={19} aria-hidden="true" />
+      </button>
+      <div className="workspace-search-field">
+        <Search size={18} aria-hidden="true" />
+        <input
+          ref={input}
+          aria-label="Search documents, templates, help"
+          type="search"
+          value={query}
+          maxLength={160}
+          placeholder="Search docs, templates, help"
+          aria-controls={open ? resultsId : undefined}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
+        />
+        {!query && <kbd className="search-shortcut-hint" aria-hidden="true">/</kbd>}
+        {(query || mobileExpanded) && (
+          <button
+            type="button"
+            className="workspace-search-clear"
+            aria-label={query ? 'Clear search' : 'Close search'}
+            onClick={() => {
+              if (query) {
+                setQuery('');
+                input.current?.focus();
+              } else {
+                setOpen(false);
+                setMobileExpanded(false);
+              }
+            }}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="workspace-search-results" id={resultsId} aria-label="Search results">
+          {!needle ? (
+            <p className="muted">Type a document name, template, or help topic (for example: SOP, report, or PDF).</p>
+          ) : !ready ? (
+            <p role="status">Searching…</p>
+          ) : (
+            <>
+              {response?.failed && <p role="status">Workspace results could not load. Reopen search to try again.</p>}
+              {Object.values(results).every(group => !group.length) && !response?.failed && (
+                <p role="status">Nothing found for “{query.trim()}”. Try fewer words or check the spelling.</p>
+              )}
+              {results.documents.length > 0 && (
+                <section>
+                  <h2>Documents</h2>
+                  <ul>
+                    {results.documents.map(item => (
+                      <li key={item.id}>
+                        <button
+                          data-search-item
+                          type="button"
+                          onClick={() => { setOpen(false); setMobileExpanded(false); onDocument(item.id); }}
+                        >
+                          <strong>{item.title}</strong>
+                          <small>{item.detail}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {results.templates.length > 0 && (
+                <section>
+                  <h2>Templates</h2>
+                  <ul>
+                    {results.templates.map(item => (
+                      <li key={item.id}>
+                        <a data-search-item href="#templates" onClick={() => { setOpen(false); setMobileExpanded(false); }}>
+                          <strong>{item.title}</strong>
+                          <small>{item.detail}</small>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {results.help.length > 0 && (
+                <section>
+                  <h2>Help</h2>
+                  <ul>
+                    {results.help.map(item => (
+                      <li key={item.id}>
+                        <a data-search-item href={sitePath('/help?q=' + encodeURIComponent(item.title) + '#faq')} onClick={() => { setOpen(false); setMobileExpanded(false); }}>
+                          <strong>{item.title}</strong>
+                          <small>{item.detail}</small>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </div>
-    {open && <div className="workspace-search-results" id={resultsId} aria-label="Search results">
-      {!needle ? <p>Type a document name, template, or help topic (for example: SOP, report, or PDF).</p>
-        : !ready ? <p role="status">Searching…</p> : <>
-          {response?.failed && <p role="status">Workspace results could not load. Reopen search to try again.</p>}
-          {Object.values(results).every(group => !group.length) && !response?.failed && <p role="status">Nothing found for “{query.trim()}”. Try fewer words or check the spelling.</p>}
-          {results.documents.length > 0 && <section><h2>Documents</h2><ul>{results.documents.map(item => <li key={item.id}>
-            <button data-search-item type="button" onClick={() => { setOpen(false); onDocument(item.id); }}><strong>{item.title}</strong><small>{item.detail}</small></button>
-          </li>)}</ul></section>}
-          {results.templates.length > 0 && <section><h2>Templates</h2><ul>{results.templates.map(item => <li key={item.id}>
-            <a data-search-item href="#templates" onClick={() => setOpen(false)}><strong>{item.title}</strong><small>{item.detail}</small></a>
-          </li>)}</ul></section>}
-          {results.help.length > 0 && <section><h2>Help</h2><ul>{results.help.map(item => <li key={item.id}>
-            <a data-search-item href={sitePath('/help?q=' + encodeURIComponent(item.title) + '#faq')}><strong>{item.title}</strong><small>{item.detail}</small></a>
-          </li>)}</ul></section>}
-        </>}
-    </div>}
-  </div>;
+  );
 }

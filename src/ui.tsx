@@ -59,12 +59,13 @@ export function Stepper({ steps, current, onSelect, disabled = false }: {
   </ol>;
 }
 
-export function Dialog({ title, onClose, children, id, sheet = false, fallbackFocus }: {
+export function Dialog({ title, onClose, children, id, sheet = false, className = '', fallbackFocus }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   id?: string;
   sheet?: boolean;
+  className?: string;
   fallbackFocus?: { current: HTMLElement | null };
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -87,8 +88,11 @@ export function Dialog({ title, onClose, children, id, sheet = false, fallbackFo
     <dialog
       ref={ref}
       id={id}
-      className={sheet ? 'dialog dialog--sheet' : 'dialog'}
+      className={[sheet ? 'dialog dialog--sheet' : 'dialog', className].filter(Boolean).join(' ')}
       aria-labelledby={heading}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => {
         if (event.key !== 'Tab' || event.defaultPrevented) return;
@@ -124,11 +128,44 @@ export function State({ kind, title, children }: {
   </div>;
 }
 
+export function Toast({ message, tone = 'success', onDismiss }: {
+  message: string;
+  tone?: 'success' | 'info' | 'warning';
+  onDismiss: () => void;
+}) {
+  if (!message) return null;
+  return (
+    <div className={`workspace-toast workspace-toast--${tone}`} role="status" aria-live="polite">
+      <span>{message}</span>
+      <button type="button" className="workspace-toast-close" aria-label="Dismiss notification" onClick={onDismiss}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
-  static getDerivedStateFromError() {
+  static getDerivedStateFromError(error: unknown) {
+    if (typeof window !== 'undefined') {
+      const msg = String((error as { message?: string })?.message || '');
+      if (msg.includes('dynamically imported module') || msg.includes('Loading chunk') || msg.includes('preloadError')) {
+        const key = 'scribeops_chunk_err_reload';
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, '1');
+          window.location.reload();
+          return { failed: false };
+        }
+      }
+    }
     return { failed: true };
+  }
+
+  componentDidMount() {
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('scribeops_chunk_err_reload');
+    }
   }
 
   render() {

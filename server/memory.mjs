@@ -29,7 +29,16 @@ export function mountMemoryProfiles({ workspace, db, requireWriteAccess, getLimi
   workspace.get('/profiles', async (req, res) => {
     const [profiles] = await db.execute('SELECT ' + columns + ', EXISTS (SELECT 1 FROM client_profile_logos WHERE profile_id=memory_profiles.id) AS hasLogo FROM memory_profiles WHERE workspace_id=? ORDER BY label',
       [req.workspace.id]);
-    res.json(profiles.map((profile) => ({ ...profile, hasLogo: profile.type === 'client' && Boolean(profile.hasLogo), context: jsonColumn(profile.context) })));
+    res.json(profiles.map((profile) => {
+      const safeType = Object.hasOwn(memoryProfileTypes, profile.type) ? profile.type : 'general';
+      const parsedContext = jsonColumn(profile.context);
+      return {
+        ...profile,
+        type: safeType,
+        hasLogo: safeType === 'client' && Boolean(profile.hasLogo),
+        context: parsedContext && typeof parsedContext === 'object' && !Array.isArray(parsedContext) ? parsedContext : {},
+      };
+    }));
   });
 
   workspace.get('/profiles/:id/logo', async (req, res) => {
