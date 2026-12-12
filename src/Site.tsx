@@ -429,15 +429,14 @@ function PlanComparison() {
     ['Saved Business Memory profiles', ...plans.map(plan => plan.profiles ?? 'Unlimited')],
     ['SOPs & other operations drafts per month', ...plans.map(plan => plan.operations ?? 'Shared limit')],
     ['Client reports per month', ...plans.map(plan => plan.reports ?? 'Shared limit')],
-    ['Upload limit today', ...plans.map(() => commercial.uploadMegabytes + ' MB per file')],
     ['Planned upload limit', ...plans.map(plan => commercial.plannedUploadMegabytes[plan.id as keyof typeof commercial.plannedUploadMegabytes] + ' MB per file')],
     ['Branding on exported PDFs', 'Basic header', 'Your logo and brand color', 'Your logo and brand color'],
   ].map(([label, ...values]) => ({ label, values, shared: new Set(values).size === 1 }));
   return <section id="compare-plans" className="material-section plan-comparison" aria-labelledby="compare-heading" aria-describedby="planned-upload-note">
     <div className="flex flex-col gap-2 mb-6">
       <h2 id="compare-heading" className="text-2xl font-bold tracking-tight">Compare plans in detail</h2>
-      <p className="text-muted">Review team limits, storage quotas, and feature allocations side by side.</p>
-      <p id="planned-upload-note" className="text-xs text-muted">Uploads are limited to {commercial.uploadMegabytes} MB per file right now. Higher file size limits are planned.</p>
+      <p className="text-muted">Compare team members, monthly drafts, reports, and file sizes.</p>
+      <p id="planned-upload-note"><strong>Available today: {commercial.uploadMegabytes} MB per file.</strong> The larger limits below are planned and depend on Hostinger testing.</p>
     </div>
     <div className="plan-table shadow-sm">
       <table>
