@@ -250,7 +250,7 @@ test('fillTemplateWithAi preserves user values verbatim and fills missing blanks
     templateTitle: 'Client onboarding SOP',
     templateKind: 'sop',
     templateContent: '# Client Onboarding\n\n**Account Manager:** Account Manager\n\n- [ ] Kickoff call for [Client name]',
-    requirements: 'Dental clinic onboarding in Austin',
+    requirements: 'Dental clinic onboarding in Austin. The account manager is Jordan Lee.',
     fields: [
       { key: 'clientName', label: 'Client name', value: 'BrightSmile Dental' },
       { key: 'accountManager', label: 'Account manager', value: '' },
@@ -324,8 +324,8 @@ test('fillTemplateWithAi never invents numbers or dates in blank fields', async 
 
   assert.equal(result.filledFields.clientName, 'Apex Dental');
   assert.equal(result.fieldSources.clientName, 'user');
-  assert.equal(result.filledFields.preparedBy, 'Analytics & Search Team');
-  assert.equal(result.fieldSources.preparedBy, 'ai');
+  assert.equal(result.filledFields.preparedBy, '');
+  assert.equal(result.fieldSources.preparedBy, 'default');
   // Invented numbers/dates in text or blocked date/number fields must remain blank
   assert.equal(result.filledFields.nextPriority, '');
   assert.equal(result.fieldSources.nextPriority, 'default');

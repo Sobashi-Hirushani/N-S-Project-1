@@ -923,7 +923,6 @@ export function renderFilledTemplate(
   if (isBlankTemplate(template)) {
     const purpose =
       values.purposeAndScope?.trim() ||
-      options.requirements?.trim() ||
       'Outline the objective, audience, and boundaries for this document.';
     output = output.replace(
       /## Purpose & Scope\n[\s\S]*?(?=\n## )/,

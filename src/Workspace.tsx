@@ -214,6 +214,7 @@ export default function Workspace() {
   const [page, setPage] = useState(readWorkspacePage);
   const [routeHash, setRouteHash] = useState(() => location.hash);
   const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+  const pendingFilledDraft = useRef<{ key: string; document: Draft; reportRevision: number } | null>(null);
   const [failedTemplateId, setFailedTemplateId] = useState<string | null>(null);
   const [kind, setKind] = useState<keyof typeof kinds>(() => readCreateParams().kind ?? 'sop');
   const [summary, setSummary] = useState<{ workspaceId: string; counts: DocumentSummary } | null>(null);
@@ -490,19 +491,24 @@ export default function Workspace() {
     if (selectedTemplate && selectedTemplate.id === targetId && selectedTemplate.content !== undefined) {
       return selectedTemplate;
     }
-    if (targetId === `blank-${targetKind}` || targetId.startsWith('blank-') || failedTemplateId === targetId) {
+    if (targetId === `blank-${targetKind}` || targetId.startsWith('blank-')) {
       return createBlankTemplate(targetKind, kinds[targetKind]);
     }
     return (starterTemplates as Template[]).find((item) => item.id === targetId) ?? null;
   })();
 
   useEffect(() => {
-    if (!workspace?.id || page !== 'create' || !createParams.templateId || resolvedTemplate) {
+    if (!workspace?.id || page !== 'create' || !createParams.templateId || resolvedTemplate || failedTemplateId === createParams.templateId) {
       return;
     }
     const targetId = createParams.templateId;
     let active = true;
-    void api<Template>(`/workspaces/${workspace.id}/templates/${targetId}`)
+    const detailRequest = /^copy-[a-f0-9-]{36}$/i.test(targetId)
+      ? api<Draft>(`/workspaces/${workspace.id}/documents/${targetId.slice(5)}`).then(doc => ({
+          id: targetId, kind: doc.kind, title: ('Copy of ' + doc.title).slice(0, 160), content: doc.content,
+        }))
+      : api<Template>(`/workspaces/${workspace.id}/templates/${targetId}`);
+    void detailRequest
       .then((detail) => {
         if (active) {
           setFailedTemplateId(null);
@@ -515,7 +521,7 @@ export default function Workspace() {
     return () => {
       active = false;
     };
-  }, [workspace?.id, page, createParams.kind, createParams.templateId, kind, resolvedTemplate]);
+  }, [workspace?.id, page, createParams.kind, createParams.templateId, kind, resolvedTemplate, failedTemplateId]);
 
   const workspaceId = workspace?.id;
   useEffect(() => {
@@ -1250,43 +1256,54 @@ export default function Workspace() {
       {page === 'create' && (canEdit ? (
         createParams.templateId ? (
           !resolvedTemplate ? (
-            <State kind="loading" title="Loading template…" />
+            failedTemplateId === createParams.templateId ? <State kind="error" title="This template could not be opened.">
+              <Button onClick={() => setFailedTemplateId(null)}>Try again</Button>
+              <a className="text-link" href={createRoute(createParams.kind ?? kind)}>Back to templates</a>
+            </State> : <State kind="loading" title="Loading template…" />
           ) : (
             <TemplateFiller
-              key={resolvedTemplate.id}
+              key={session?.email + ":" + workspace.id + ":" + resolvedTemplate.id}
               workspaceId={workspace.id}
+              accountEmail={session?.email ?? ''}
               template={resolvedTemplate}
               canApprove={workspace.role === 'owner'}
               allowGemini={allowGemini}
               aiAvailable={aiAvailable && providerAvailable}
               disabled={pending || syncing || !online}
-              backLabel={`Back to ${kinds[resolvedTemplate.kind as keyof typeof kinds] ?? 'document'} templates`}
               onBack={() => {
                 const targetKind = (Object.hasOwn(kinds, resolvedTemplate.kind) ? resolvedTemplate.kind : kind) as keyof typeof kinds;
                 setSelectedTemplate(null);
                 location.hash = createRoute(targetKind);
               }}
               onSaveDocument={async (payload: FilledDraftSavePayload) => {
-                const created = await api<Draft>(path + '/documents', 'POST', {
-                  kind: payload.kind,
-                  title: payload.title,
-                });
-                if (payload.reportPayload && payload.kind === 'report') {
-                  try {
-                    await api(path + '/documents/' + created.id + '/report', 'PUT', {
-                      revision: 0,
-                      payload: payload.reportPayload,
-                    });
-                  } catch {
-                    /* Keep saved document flow resilient even if optional structured sync validation skips. */
-                  }
+                const key = workspace.id + ':' + resolvedTemplate.id;
+                let pendingSave = pendingFilledDraft.current;
+                if (pendingSave?.key !== key) {
+                  const document = await api<Draft>(path + '/documents', 'POST', {
+                    kind: payload.kind,
+                    title: payload.title,
+                    initialContent: payload.content,
+                  });
+                  pendingSave = { key, document, reportRevision: 0 };
+                  pendingFilledDraft.current = pendingSave;
                 }
-                const savedDoc = await api<Draft>(path + '/documents/' + created.id, 'PUT', {
-                  title: payload.title,
-                  content: payload.content,
-                  revision: created.revision,
-                  status: payload.status,
-                });
+                let savedDoc = pendingSave.document;
+                if (payload.reportPayload && payload.kind === 'report' && savedDoc.status !== 'approved') {
+                  const savedReport = await api<{ revision: number }>(path + '/documents/' + savedDoc.id + '/report', 'PUT', {
+                    revision: pendingSave.reportRevision,
+                    payload: payload.reportPayload,
+                  });
+                  pendingSave.reportRevision = savedReport.revision;
+                }
+                if (savedDoc.title !== payload.title || savedDoc.content !== payload.content || savedDoc.status !== payload.status) {
+                  savedDoc = await api<Draft>(path + '/documents/' + savedDoc.id, 'PUT', {
+                    title: payload.title,
+                    content: payload.content,
+                    revision: savedDoc.revision,
+                    status: payload.status,
+                  });
+                  pendingSave.document = savedDoc;
+                }
                 await loadWorkspace(workspace.id, workspace.documentPage);
                 setSummary(null);
                 setSummaryRetry((c) => c + 1);
@@ -1299,6 +1316,7 @@ export default function Workspace() {
                 activeDraft.current = savedDoc;
                 setDraft(savedDoc);
                 setEditorMode('preview');
+                pendingFilledDraft.current = null;
                 location.hash = documentRoute(savedDoc.id);
                 if (payload.downloadPdf && savedDoc.status === 'approved') {
                   try {
@@ -1520,12 +1538,12 @@ export default function Workspace() {
                   label: 'Duplicate',
                   icon: <Files size={16} aria-hidden="true" />,
                   disabled: pending || syncing,
-                  onSelect: () =>
-                    void run(async () => {
-                      await api<Draft>(path + '/documents/' + draft.id + '/duplicate', 'POST');
-                      await loadWorkspace(workspace.id, workspace.documentPage);
-                      setMessage('Saved text copied to a new draft.');
-                    }),
+                  onSelect: () => openTemplateForFill({
+                    id: 'copy-' + draft.id,
+                    kind: draft.kind,
+                    title: ('Copy of ' + draft.title).slice(0, 160),
+                    content: draft.content,
+                  }),
                 },
               ]
             : []),

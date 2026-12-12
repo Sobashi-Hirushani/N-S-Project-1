@@ -38,7 +38,7 @@ import type {
   FillableTemplateInput,
   TemplateFieldDef,
 } from './template-filler';
-import { Button, Select } from './ui';
+import { Toast, Button, Select } from './ui';
 
 export type FilledDraftSavePayload = {
   kind: string;
@@ -61,12 +61,9 @@ type ImportResult = {
 
 const EMPTY_METRIC_ROW: ReportMetricRow = { metric: '', unit: '', current: '', previous: '' };
 
-function fillerStorageKey(workspaceId: string, templateId: string) {
-  return `scribeops.filler:${workspaceId}:${templateId}`;
-}
-
 export default function TemplateFiller({
   workspaceId,
+  accountEmail,
   template,
   canApprove,
   allowGemini,
@@ -77,6 +74,7 @@ export default function TemplateFiller({
   onSaveDocument,
 }: {
   workspaceId: string;
+  accountEmail: string;
   template: FillableTemplateInput;
   canApprove: boolean;
   allowGemini: boolean;
@@ -89,17 +87,20 @@ export default function TemplateFiller({
   const isBlank = isBlankTemplate(template);
   const isReport = template.kind === 'report';
   const fields = useMemo(() => extractTemplateFields(template), [template]);
-  const primaryFields = useMemo(() => (isBlank ? [] : fields.slice(0, 3)), [fields, isBlank]);
-  const extraFields = useMemo(() => (isBlank ? fields : fields.slice(3)), [fields, isBlank]);
+  const primaryFields = useMemo(() => (isBlank ? [] : fields.slice(0, 2)), [fields, isBlank]);
+  const extraFields = useMemo(() => (isBlank ? fields : fields.slice(2)), [fields, isBlank]);
 
   const kindLabel =
     documentKindLabels[template.kind as keyof typeof documentKindLabels] ??
     template.kind.replaceAll('-', ' ');
 
+  const storageKey = `scribeops.filler.v2:${encodeURIComponent(accountEmail.toLowerCase())}:${workspaceId}:${template.id}`;
+  const legacyKey = `scribeops.filler:${workspaceId}:${template.id}`;
+  const lastPublished = useRef<string | null>(null);
   const initialDefaults = useMemo(() => {
     const fallbackTitle = isBlank ? '' : template.title;
     try {
-      const raw = sessionStorage.getItem(fillerStorageKey(workspaceId, template.id));
+      const raw = sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey) ?? sessionStorage.getItem(legacyKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
@@ -107,6 +108,7 @@ export default function TemplateFiller({
             docTitle: typeof parsed.docTitle === 'string' ? parsed.docTitle : fallbackTitle,
             values: parsed.values && typeof parsed.values === 'object' ? (parsed.values as Record<string, string>) : {},
             sources: parsed.sources && typeof parsed.sources === 'object' ? (parsed.sources as Record<string, FieldSource>) : {},
+            selectedClientId: typeof parsed.selectedClientId === 'string' ? parsed.selectedClientId : '',
             requirements: typeof parsed.requirements === 'string' ? parsed.requirements : '',
             reportMetrics: Array.isArray(parsed.reportMetrics) && parsed.reportMetrics.length > 0
               ? (parsed.reportMetrics as ReportMetricRow[])
@@ -124,17 +126,21 @@ export default function TemplateFiller({
       values: {} as Record<string, string>,
       sources: {} as Record<string, FieldSource>,
       requirements: '',
+      selectedClientId: '',
       reportMetrics: isReport ? [{ ...EMPTY_METRIC_ROW }] : [],
       reportSource: 'Analytics Dashboard',
       reportPeriodStart: dates.period.start,
       reportPeriodEnd: dates.period.end,
     };
-  }, [workspaceId, template.id, template.title, isBlank, isReport]);
+  }, [storageKey, legacyKey, template.title, isBlank, isReport]);
 
   const [docTitle, setDocTitle] = useState(initialDefaults.docTitle);
   const [values, setValues] = useState<Record<string, string>>(initialDefaults.values);
   const [sources, setSources] = useState<Record<string, FieldSource>>(initialDefaults.sources);
   const [requirements, setRequirements] = useState(initialDefaults.requirements);
+  const [useMemory, setUseMemory] = useState(false);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const formPanel = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Report metrics state (only active when kind === 'report')
@@ -148,7 +154,7 @@ export default function TemplateFiller({
   const [uploadMb, setUploadMb] = useState(commercial.uploadMegabytes);
 
   const [profiles, setProfiles] = useState<MemoryProfile[]>([]);
-  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState(initialDefaults.selectedClientId);
 
   const [fillingAi, setFillingAi] = useState(false);
   const [savingAction, setSavingAction] = useState<'draft' | 'pdf' | null>(null);
@@ -160,8 +166,7 @@ export default function TemplateFiller({
       .filter(([, src]) => src === 'ai')
       .map(([k]) => k),
   );
-  const [quickCheckAsked, setQuickCheckAsked] = useState(false);
-  const [quickCheckOpen, setQuickCheckOpen] = useState(false);
+  const [quickCheck, setQuickCheck] = useState<'draft' | 'pdf' | null>(null);
   const [focusKeyAfterExpand, setFocusKeyAfterExpand] = useState<string | null>(null);
 
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
@@ -176,33 +181,33 @@ export default function TemplateFiller({
   const reportEndId = useId();
 
   useEffect(() => {
+    if (!statusMessage) return;
+    const timer = window.setTimeout(() => setStatusMessage(''), 5000);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage]);
+
+  useEffect(() => {
+    for (const field of formPanel.current?.querySelectorAll('textarea') ?? []) {
+      field.style.height = 'auto';
+      field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    }
+  }, [values, requirements, moreOpen]);
+
+  const recoverableForm = JSON.stringify({
+    docTitle, values, sources, requirements, reportMetrics, reportSource, reportPeriodStart, reportPeriodEnd, selectedClientId,
+  });
+  const initialForm = useRef(recoverableForm);
+  useEffect(() => {
+    if (recoverableForm === initialForm.current && lastPublished.current === null) return;
     try {
-      sessionStorage.setItem(
-        fillerStorageKey(workspaceId, template.id),
-        JSON.stringify({
-          docTitle,
-          values,
-          sources,
-          requirements,
-          reportMetrics,
-          reportSource,
-          reportPeriodStart,
-          reportPeriodEnd,
-        }),
-      );
-    } catch { /* ignore storage limits */ }
-  }, [
-    workspaceId,
-    template.id,
-    docTitle,
-    values,
-    sources,
-    requirements,
-    reportMetrics,
-    reportSource,
-    reportPeriodStart,
-    reportPeriodEnd,
-  ]);
+      sessionStorage.setItem(storageKey, recoverableForm);
+      sessionStorage.removeItem(legacyKey);
+    } catch { /* Tab storage can be unavailable. */ }
+    try {
+      localStorage.setItem(storageKey, recoverableForm);
+      lastPublished.current = recoverableForm;
+    } catch { /* This tab still retains its own copy when possible. */ }
+  }, [storageKey, legacyKey, recoverableForm]);
 
   useEffect(() => {
     let active = true;
@@ -278,14 +283,13 @@ export default function TemplateFiller({
 
   function clearSavedDraftState() {
     try {
-      sessionStorage.removeItem(fillerStorageKey(workspaceId, template.id));
+      sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem(legacyKey);
+      if (localStorage.getItem(storageKey) === recoverableForm) localStorage.removeItem(storageKey);
     } catch { /* ignore */ }
   }
 
-  function handleBackClick() {
-    clearSavedDraftState();
-    onBack();
-  }
+
 
   function handleFieldChange(key: string, nextValue: string) {
     setValues((prev) => ({ ...prev, [key]: nextValue }));
@@ -297,7 +301,7 @@ export default function TemplateFiller({
     });
     setUncheckedAiKeys((prev) => {
       const next = prev.filter((item) => item !== key);
-      if (next.length === 0) setQuickCheckOpen(false);
+      if (next.length === 0) setQuickCheck(null);
       return next;
     });
   }
@@ -311,9 +315,6 @@ export default function TemplateFiller({
     );
     if (clientField) {
       handleFieldChange(clientField.key, chosen.label);
-    }
-    if (chosen.notes.trim() && !requirements.trim()) {
-      setRequirements(chosen.notes.trim().slice(0, 500));
     }
     if (isBlank && !docTitle.trim()) {
       setDocTitle(`${chosen.label} ${kindLabel}`.slice(0, 160));
@@ -436,7 +437,7 @@ export default function TemplateFiller({
     if (fillingAi || disabled) return;
     setErrorMessage('');
     setStatusMessage('');
-    setQuickCheckOpen(false);
+    setQuickCheck(null);
 
     if (!allowGemini) {
       setErrorMessage('AI is turned off in Settings. Your entries were kept.');
@@ -458,6 +459,7 @@ export default function TemplateFiller({
     setFillingAi(true);
     try {
       const payload = {
+        useMemory,
         templateTitle: effectiveDocTitle,
         templateKind: template.kind,
         templateContent: template.content ?? '',
@@ -502,7 +504,6 @@ export default function TemplateFiller({
 
       if (newlyAiFilled.length > 0) {
         setUncheckedAiKeys((prev) => Array.from(new Set([...prev, ...newlyAiFilled])));
-        setQuickCheckAsked(false);
         setStatusMessage(
           `AI filled ${newlyAiFilled.length} ${newlyAiFilled.length === 1 ? 'field' : 'fields'}. Review marked fields before export.`,
         );
@@ -534,7 +535,16 @@ export default function TemplateFiller({
       }
     }
 
-    const cleanTitle = effectiveDocTitle;
+    const cleanTitle = docTitle.trim();
+    if (!cleanTitle) {
+      setErrorMessage('Give your document a title before saving.');
+      formPanel.current?.querySelector<HTMLInputElement>('#' + CSS.escape(titleInputId))?.focus();
+      return;
+    }
+    if (finalSaveMarkdown.length > 16000) {
+      setErrorMessage('This document is too long. Shorten the text before saving.');
+      return;
+    }
     const contentToSave = finalSaveMarkdown.trim();
     if (!contentToSave) {
       setErrorMessage('Add document details before saving.');
@@ -551,10 +561,15 @@ export default function TemplateFiller({
           metrics: reportMetrics,
         })
       : null;
+    if (isReport && activeMetricRows.length > 0 && !reportPayload) {
+      setErrorMessage('Check the client, reporting dates, source, and metric rows before saving.');
+      setMoreOpen(true);
+      return;
+    }
 
     setSavingAction(mode);
     setErrorMessage('');
-    setQuickCheckOpen(false);
+    setQuickCheck(null);
     try {
       await onSaveDocument({
         kind: template.kind,
@@ -574,19 +589,14 @@ export default function TemplateFiller({
     }
   }
 
-  function handleExportClick() {
-    if (savingAction || disabled || !canApprove) return;
-    if (uncheckedAiKeys.length > 0 && !quickCheckAsked) {
-      setQuickCheckAsked(true);
-      setQuickCheckOpen(true);
-      return;
-    }
-    void submitSave('pdf');
+  function requestSave(mode: 'draft' | 'pdf') {
+    if (uncheckedAiKeys.length) setQuickCheck(mode);
+    else void submitSave(mode);
   }
 
   function handleReviewAiFields() {
     const firstKey = uncheckedAiKeys[0];
-    setQuickCheckOpen(false);
+    setQuickCheck(null);
     if (!firstKey) return;
     const isInExtra = extraFields.some((f) => f.key === firstKey);
     if (isInExtra && !moreOpen) {
@@ -658,7 +668,7 @@ export default function TemplateFiller({
       aria-label={`Fill template: ${isBlank ? `Blank ${kindLabel}` : template.title}`}
     >
       <div className="template-filler-header">
-        <Button tone="quiet" onClick={handleBackClick} disabled={busy}>
+        <Button tone="quiet" onClick={onBack} disabled={busy}>
           <ArrowLeft size={16} aria-hidden="true" />
           <span>{backLabel}</span>
         </Button>
@@ -673,31 +683,30 @@ export default function TemplateFiller({
           {errorMessage}
         </p>
       )}
-      {statusMessage && (
-        <p role="status" className="status-banner status-banner--success">
-          {statusMessage}
-        </p>
-      )}
+      <Toast message={statusMessage} onDismiss={() => setStatusMessage('')} />
+      <Button className="template-preview-jump" onClick={() => {
+        previewHeading.current?.focus({ preventScroll: true });
+        previewHeading.current?.scrollIntoView({ block: 'start' });
+      }}>Preview</Button>
 
       <div className="template-filler-grid">
-        <div className="panel template-filler-form-panel">
+        <div className="panel template-filler-form-panel" ref={formPanel}>
+          <div className="field">
+            <label htmlFor={titleInputId}>Document title</label>
+            <input
+              id={titleInputId}
+              type="text"
+              value={docTitle}
+              placeholder={`e.g. ${kindLabel} for client team`}
+              onChange={(e) => setDocTitle(e.target.value)}
+              maxLength={160}
+              disabled={busy}
+            />
+          </div>
           {isBlank ? (
             <div className="template-filler-inputs">
               <div className="field">
-                <label htmlFor={titleInputId}>Document title</label>
-                <input
-                  id={titleInputId}
-                  type="text"
-                  value={docTitle}
-                  placeholder={`e.g. ${kindLabel} for client team`}
-                  onChange={(e) => setDocTitle(e.target.value)}
-                  maxLength={160}
-                  disabled={busy}
-                />
-              </div>
-
-              <div className="field">
-                <label htmlFor={reqInputId}>Fill with AI</label>
+                <label htmlFor={reqInputId}>Describe what you need</label>
                 <textarea
                   id={reqInputId}
                   rows={3}
@@ -921,18 +930,6 @@ export default function TemplateFiller({
                 {!isBlank && (
                   <>
                     <div className="field">
-                      <label htmlFor={titleInputId}>Document title</label>
-                      <input
-                        id={titleInputId}
-                        type="text"
-                        value={docTitle}
-                        onChange={(e) => setDocTitle(e.target.value)}
-                        maxLength={160}
-                        disabled={busy}
-                      />
-                    </div>
-
-                    <div className="field">
                       <label htmlFor={reqInputId}>Notes for AI (optional)</label>
                       <textarea
                         id={reqInputId}
@@ -998,54 +995,37 @@ export default function TemplateFiller({
             <span>{fillingAi ? 'Filling blanks…' : 'Fill the rest with AI'}</span>
           </Button>
 
-          {quickCheckOpen && (
-            <div role="status" className="template-filler-quick-check">
-              <p className="template-filler-quick-check-text">
-                Review AI-filled fields? ({uncheckedCount} {uncheckedCount === 1 ? 'field' : 'fields'})
-              </p>
-              <div className="template-filler-quick-check-actions">
-                <Button tone="neutral" disabled={busy} onClick={handleReviewAiFields}>
-                  <span>Check fields</span>
-                </Button>
-                <Button tone="primary" disabled={busy} onClick={() => void submitSave('pdf')}>
-                  <span>Export anyway</span>
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <div className="template-filler-actions">
-            <Button
-              tone="primary"
-              disabled={busy || !canApprove}
-              onClick={handleExportClick}
-            >
-              <Download size={16} aria-hidden="true" />
-              <span>{savingAction === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}</span>
-            </Button>
-            <Button
-              tone="neutral"
-              disabled={busy}
-              onClick={() => void submitSave('draft')}
-            >
-              <span>{savingAction === 'draft' ? 'Saving…' : 'Save draft'}</span>
-            </Button>
-          </div>
-
-          {!canApprove && (
-            <p className="muted text-xs m-0">
-              Only workspace owners can export PDF. Save a draft for review.
-            </p>
-          )}
+          <label><input type="checkbox" checked={useMemory} disabled={busy}
+            onChange={(event) => setUseMemory(event.target.checked)} /> Include Business Memory when using AI</label>
         </div>
 
         <div className="template-filler-preview-panel">
+          <h3 ref={previewHeading} tabIndex={-1}>Document preview</h3>
           <DocumentPreviewRenderer
             content={liveMarkdown}
             variant="paper"
             kindLabel={kindLabel}
           />
         </div>
+      </div>
+      <div className="template-filler-action-bar">
+        {quickCheck && (
+          <div className="template-filler-quick-check" role="group" aria-label="Review AI suggestions">
+            <p role="status">AI filled {uncheckedCount} {uncheckedCount === 1 ? 'field' : 'fields'}. Quick check?</p>
+            <Button onClick={handleReviewAiFields}>Check fields</Button>
+            <Button onClick={() => void submitSave(quickCheck)}>Confirm and {quickCheck === 'pdf' ? 'export' : 'save'}</Button>
+          </div>
+        )}
+        <div className="template-filler-actions">
+          <Button tone="primary" disabled={busy || !canApprove} onClick={() => requestSave('pdf')}>
+            <Download size={16} aria-hidden="true" />
+            {savingAction === 'pdf' ? 'Exporting PDF…' : 'Export PDF'}
+          </Button>
+          <Button disabled={busy} onClick={() => requestSave('draft')}>
+            {savingAction === 'draft' ? 'Saving…' : 'Save draft'}
+          </Button>
+        </div>
+        {!canApprove && <p className="muted text-xs m-0">Only workspace owners can export PDFs. Save a draft for review.</p>}
       </div>
     </section>
   );

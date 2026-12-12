@@ -1,5 +1,9 @@
 # Decisions
 
+## Dashboard accessibility and draft recovery
+
+Keep a shared recovery copy per account, workspace, and template in the same browser. Prefer each tab’s own recovery copy so edits made in two open tabs can survive reload independently. Saved documents continue to use server revision checks.
+
 ## Planned upload limits
 
 Use shared tier defaults for pricing and server configuration. Label the larger values as planned until measured staging results support activation.

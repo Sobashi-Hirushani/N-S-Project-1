@@ -1,5 +1,9 @@
 # QA report · 0.1.1
 
+## Dashboard accessibility and draft recovery
+
+Chromium passed 22 dashboard and public-page checks and a separate workspace integration test covering concurrent edits across tabs and accounts, revision history, offline reconnect, and rapid saves. A focused 360 px light-mode Axe check passed for policy card contrast. A two-tab check verified that a new tab recovers an unfinished template form and that each open tab keeps its own edits after reload. The production build, type check, and lint for the edited files passed.
+
 ## Planned upload limits
 
 Chromium checked both upload rows at desktop and phone widths in light and dark mode. Build, lint, and the upload policy test passed.

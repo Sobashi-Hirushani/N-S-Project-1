@@ -511,8 +511,12 @@ export function createApp({ db, origin, basePath = '', secureCookies, allowDynam
   workspace.post('/documents', billing.requireWriteAccess, async (req, res) => {
     if (req.workspace.role === 'viewer') return fail(res, 403, 'Editors and owners can create documents.');
     let { kind } = req.body ?? {};
-    const { title, templateId } = req.body ?? {};
-    let content = '';
+    const { title, templateId, initialContent } = req.body ?? {};
+    if (initialContent !== undefined && (templateId !== undefined || typeof initialContent !== 'string' ||
+        !initialContent.trim() || initialContent.length > 16000)) {
+      return fail(res, 400, 'Enter document text of up to 16,000 characters.');
+    }
+    let content = initialContent ?? '';
     if (templateId !== undefined) {
       const builtIn = starterTemplates.find(item => item.id === templateId);
       if (builtIn) {

@@ -535,29 +535,31 @@ test('workspace drafts sync across tabs and accounts without overwriting concurr
       const page = await context.newPage();
       await page.goto('/?workspace=1&open=' + workspace + '#documents');
       await page.getByRole('button', { name: 'Shared report · Draft' }).click();
+      const edit = page.getByRole('tab', { name: 'Edit', exact: true });
+      if (await edit.getAttribute('aria-selected') !== 'true') await edit.click();
       return page;
     };
     const first = await open(owner);
     const second = await open(owner);
     const third = await open(member);
-    const field = page => page.getByRole('textbox', { name: 'Document text', exact: true });
+    const field = page => page.getByRole('textbox', { name: 'Document visual editor', exact: true });
     const save = page => page.getByRole('button', { name: 'Save draft', exact: true }).click();
 
     await field(first).fill('Owner first change');
     await field(third).fill('Editor independent change');
     await save(first);
-    await expect(first.getByRole('status', { name: 'Workspace status' })).toHaveText('Draft saved.');
+    await expect(first.getByRole('status').filter({ hasText: 'Draft saved.' })).toHaveText('Draft saved.');
     await second.bringToFront();
-    await expect(field(second)).toHaveValue('Owner first change', { timeout: 20000 });
+    await expect(field(second)).toHaveText('Owner first change', { timeout: 20000 });
     await third.bringToFront();
     await expect(third.getByLabel('Latest saved text')).toHaveValue('Owner first change', { timeout: 20000 });
-    await expect(field(third)).toHaveValue('Editor independent change');
+    await expect(field(third)).toHaveText('Editor independent change');
     await expect(third.getByRole('button', { name: 'Save draft', exact: true })).toBeDisabled();
 
     await third.getByRole('button', { name: 'Keep my edits' }).click();
     await save(third);
     await first.bringToFront();
-    await expect(field(first)).toHaveValue('Editor independent change', { timeout: 20000 });
+    await expect(field(first)).toHaveText('Editor independent change', { timeout: 20000 });
     const versions = await (await owner.request.get(path + '/documents/' + documentId + '/revisions')).json();
     expect((await (await owner.request.get(path + '/documents/' + documentId + '/revisions/' + versions[0].revision)).json()).content)
       .toBe('Owner first change');
@@ -568,15 +570,15 @@ test('workspace drafts sync across tabs and accounts without overwriting concurr
     await member.setOffline(false);
     await expect(third.getByText('Offline changes saved.')).toBeVisible();
     await first.bringToFront();
-    await expect(field(first)).toHaveValue('Editor change after disconnect', { timeout: 20000 });
+    await expect(field(first)).toHaveText('Editor change after disconnect', { timeout: 20000 });
 
     await field(first).fill('Rapid save one');
     await save(first);
-    await expect(first.getByRole('status', { name: 'Workspace status' })).toHaveText('Draft saved.');
+    await expect(first.getByRole('status').filter({ hasText: 'Draft saved.' })).toHaveText('Draft saved.');
     await field(first).fill('Rapid save two');
     await save(first);
     await second.bringToFront();
-    await expect(field(second)).toHaveValue('Rapid save two', { timeout: 20000 });
+    await expect(field(second)).toHaveText('Rapid save two', { timeout: 20000 });
   } finally {
     await owner.close();
     await member.close();

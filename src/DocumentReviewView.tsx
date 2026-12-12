@@ -93,8 +93,8 @@ export default function DocumentReviewView({
   saving = false,
   disabled = false,
   downloadingPdf = false,
-  titleDisabled = false,
-  editorDisabled = false,
+  titleDisabled = disabled,
+  editorDisabled = disabled,
   primaryBusy = false,
   backLabel = 'Back',
   backAriaLabel = 'Back to All Documents',
@@ -390,7 +390,7 @@ export default function DocumentReviewView({
                 onChange={(e) => onChangeTitle(e.target.value)}
                 maxLength={160}
                 required
-                disabled={saving || primaryBusy || titleDisabled || disabled}
+                disabled={saving || primaryBusy || titleDisabled}
               />
             </label>
 
@@ -399,7 +399,7 @@ export default function DocumentReviewView({
             <SopStep3Editor
               value={content}
               onChange={onChangeContent}
-              disabled={saving || primaryBusy || editorDisabled || disabled}
+              disabled={saving || primaryBusy || editorDisabled}
               ariaLabel="Document visual editor"
             />
           </div>

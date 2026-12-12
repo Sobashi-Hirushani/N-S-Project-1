@@ -1,5 +1,9 @@
 # Changelog
 
+## Dashboard accessibility and draft recovery
+
+Increased sample dashboard tap targets and policy text contrast. Added recovery for unfinished template forms across tabs and restored offline editing for saved drafts.
+
 ## Planned upload limits
 
 Pricing shows the current 2 MB cap and the planned 5, 25, and 100 MB tier limits.

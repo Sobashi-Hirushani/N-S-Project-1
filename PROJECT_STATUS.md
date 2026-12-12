@@ -1,5 +1,9 @@
 # Project status
 
+## Dashboard accessibility and draft recovery
+
+Unfinished template forms recover in the same browser. Save draft creates the workspace document for other devices and team members.
+
 ## Planned upload limits
 
 The hosting build includes planned upload tiers in the pricing UI. The upload cap remains 2 MB on the initial deployment.

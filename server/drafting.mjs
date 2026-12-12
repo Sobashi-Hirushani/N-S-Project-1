@@ -217,17 +217,19 @@ export async function fillTemplateWithAi({ templateTitle, templateKind, template
       'You are an operations specialist filling out an industry template quickly and accurately for human review.',
       'Rules:',
       '1. Every field with a non-empty `value` was entered by the user and MUST be preserved verbatim.',
-      '2. For every field where `value` is empty, generate concise, realistic, domain-accurate operational data that fits the user `requirements` and optional Business Memory `memory`.',
+      '2. For blank AI-enabled fields, suggest concise wording. Leave unknown names, dates, metrics, amounts, and targets blank. Never paste the requirements into a field.',
       '3. Return `filledFields` containing every field key from `fields` with its final string value.',
-      '4. Return `content` as the complete, cleanly formatted Markdown document matching `templateContent` structure, with all placeholders (like [Client name], [channel], [format], [campaign_name], [creative_id], [client]) and missing metrics/dates/owners filled in cleanly. Keep markdown checkboxes `- [ ]` intact.',
+      '4. Return `content` as the complete, cleanly formatted Markdown document matching `templateContent` structure, with unknown values left blank. Keep markdown checkboxes `- [ ]` intact.',
       '5. Keep `content` under 16,000 characters.',
     ].join('\n'),
     input: {
       templateTitle,
       templateKind,
-      requirements: requirements.trim() || 'Standard marketing agency engagement',
+      requirements: requirements.trim(),
       ...(memory ? { memory } : {}),
-      fields: fields.map(({ key, label, hint, value }) => ({
+      fields: fields.map(({ key, label, hint, value, allowAi, fieldType }) => ({
+        allowAi,
+        fieldType,
         key,
         label,
         ...(hint ? { hint } : {}),
@@ -269,6 +271,7 @@ export async function fillTemplateWithAi({ templateTitle, templateKind, template
   const resolvedFields = {};
   const fieldSources = {};
   const allowedSources = [requirements, memory, ...userValues.values()];
+  const sourceText = allowedSources.join(' ').toLowerCase();
 
   for (const field of fields) {
     if (userValues.has(field.key)) {
@@ -279,7 +282,11 @@ export async function fillTemplateWithAi({ templateTitle, templateKind, template
       fieldSources[field.key] = 'default';
     } else if (aiMap.has(field.key)) {
       const candidate = aiMap.get(field.key);
-      if (containsInventedNumbersOrDates(candidate, allowedSources)) {
+      const normalized = candidate.toLowerCase();
+      const identityField = /\b(name|owner|manager|lead|approver|prepared by|contact|client accounts)\b/i.test(field.label);
+      if (normalized === requirements.trim().toLowerCase() ||
+          (identityField && !sourceText.includes(normalized)) ||
+          containsInventedNumbersOrDates(candidate, allowedSources)) {
         resolvedFields[field.key] = '';
         fieldSources[field.key] = 'default';
       } else {
