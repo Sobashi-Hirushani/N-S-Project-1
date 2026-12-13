@@ -5,7 +5,7 @@ import type { DraftAllowance } from './BusinessDraftAllowance';
 import { sitePath } from './site-path';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, downloadAuthenticatedFile, getAuthToken } from './api';
+import { api, ApiError, downloadAuthenticatedFile, getAuthToken } from './api';
 import { limitProfileField, memoryProfileTypes, profileScope } from './memory-fields';
 import type { MemoryProfile, MemoryProfileType } from './memory-fields';
 import PasswordInput from './PasswordInput';
@@ -216,6 +216,79 @@ export function PrivacySettings() {
         </form>
       )}
       {action.feedback}
+    </section>
+  );
+}
+
+export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{
+    ok: boolean;
+    message: string;
+    model?: string;
+    latencyMs?: number;
+    error?: string;
+  } | null>(null);
+
+  async function handleTest() {
+    setTesting(true);
+    setResult(null);
+    try {
+      const data = await api<{
+        ok: boolean;
+        message: string;
+        model?: string;
+        latencyMs?: number;
+        error?: string;
+      }>(`/workspaces/${workspaceId}/drafting/test-connection`, 'POST', {});
+      setResult(data);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setResult({
+          ok: false,
+          message: err.message,
+          error: err.message,
+        });
+      } else {
+        setResult({
+          ok: false,
+          message: 'Could not connect to the server test endpoint.',
+        });
+      }
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <section className="panel settings-panel">
+      <h2>AI connection status</h2>
+      <p className="muted">
+        Admin diagnostic tool to test live communication with the configured Gemini model. Never reveals API credentials.
+      </p>
+      <div className="grid gap-3">
+        <div>
+          <Button onClick={handleTest} disabled={testing} tone="primary">
+            {testing ? 'Testing connection…' : 'Test AI connection'}
+          </Button>
+        </div>
+        {result && (
+          <div
+            role="status"
+            className={`p-3 rounded-md text-sm ${
+              result.ok
+                ? 'bg-emerald-50 text-emerald-900 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-800'
+                : 'bg-rose-50 text-rose-900 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <p className="font-semibold">{result.ok ? 'Connection successful' : 'Connection failed'}</p>
+            <p className="mt-1">{result.message}</p>
+            {result.latencyMs !== undefined && (
+              <p className="text-xs opacity-80 mt-1">Response time: {result.latencyMs}ms</p>
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

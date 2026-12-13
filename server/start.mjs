@@ -94,8 +94,11 @@ if (process.argv.includes('--migrate')) {
   try { await migrate(); } finally { await db.end(); }
 } else {
   if (process.env.DB_MIGRATE_ON_START === '1') await migrate();
-  const { SMTP_URL, MAIL_FROM, GEMINI_API_KEY, GEMINI_MODEL = 'gemini-4-hydrogen' } = process.env;
+  const { SMTP_URL, MAIL_FROM, GEMINI_API_KEY, GEMINI_MODEL } = process.env;
   if (Boolean(SMTP_URL) !== Boolean(MAIL_FROM)) throw new Error('Set both SMTP_URL and MAIL_FROM to enable email.');
+  if (GEMINI_API_KEY && !GEMINI_MODEL) {
+    console.error('[AI Configuration Error] GEMINI_MODEL is not set. Gemini drafting is disabled until a valid model is configured in the environment.');
+  }
   const mail = SMTP_URL ? nodemailer.createTransport({
     url: SMTP_URL, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 25000,
   }) : null;
@@ -129,7 +132,7 @@ if (process.argv.includes('--migrate')) {
     email === process.env.MAIL_QUEUE_ADMIN_EMAIL.trim().toLowerCase() ? mailQueue.status() : null : undefined;
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
   const googleSignIn = GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET } : undefined;
-  const ai = GEMINI_API_KEY ? { key: GEMINI_API_KEY, model: GEMINI_MODEL || 'gemini-4-hydrogen' } : undefined;
+  const ai = GEMINI_API_KEY ? { key: GEMINI_API_KEY, model: GEMINI_MODEL || null, configError: !GEMINI_MODEL ? 'missing_model' : undefined } : undefined;
   const app = createApp({ db, origin: origin.origin, basePath, secureCookies: origin.protocol === 'https:', allowDynamicOrigin,
     trialEnabled: process.env.TRIAL_ENABLED !== 'false', ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus,
     businessMonthlyAiLimit: readBusinessMonthlyAiLimit(process.env.BUSINESS_MONTHLY_AI_LIMIT),

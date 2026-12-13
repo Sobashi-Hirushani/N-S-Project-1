@@ -14,14 +14,14 @@ import DocumentReviewView from './DocumentReviewView';
 import type { DocumentBadgeTone, DocumentMoreItem } from './DocumentReviewView';
 import { applyRefinementText, computeChangedSnippets } from './document-refine';
 import { api, ApiError, downloadAuthenticatedFile, setAuthToken } from './api';
-import { AccountTools, DataExportTools, MemoryProfiles, PrivacySettings, TeamTools } from './WorkspaceTools';
+import { AccountTools, AiConnectionStatus, DataExportTools, MemoryProfiles, PrivacySettings, TeamTools } from './WorkspaceTools';
 import { Button, Dialog, Input, Select, State, Toast } from './ui';
 import { themes, useTheme } from './theme';
 import WorkspaceSearch from './WorkspaceSearch';
 import PasswordInput from './PasswordInput';
 import TemplateFiller from './TemplateFiller';
 import type { FilledDraftSavePayload } from './TemplateFiller';
-import { createBlankTemplate } from './template-filler';
+import { createBlankTemplate, extractUnfilledPlaceholders } from './template-filler';
 import { WorkspaceShell } from './WorkspaceShell';
 import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
@@ -247,6 +247,10 @@ export default function Workspace() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [placeholderWarning, setPlaceholderWarning] = useState<{
+    action: 'pdf' | 'approve';
+    placeholders: string[];
+  } | null>(null);
   const [aiAvailable, setAiAvailable] = useState(false);
   const [allowGemini, setAllowGemini] = useState(true);
   const [providerAvailable, setProviderAvailable] = useState(false);
@@ -711,8 +715,15 @@ export default function Workspace() {
     }
   }
 
-  async function saveDocumentStatus(status: 'draft' | 'needs-review' | 'approved') {
+  async function saveDocumentStatus(status: 'draft' | 'needs-review' | 'approved', force = false) {
     if (!draft || !workspace || !navigator.onLine || savingDraft.current || syncing || conflict) return;
+    if (status === 'approved' && !force) {
+      const placeholders = extractUnfilledPlaceholders(draft.content);
+      if (placeholders.length > 0) {
+        setPlaceholderWarning({ action: 'approve', placeholders });
+        return;
+      }
+    }
     const wasApproved = draft.status === 'approved';
     await run(async () => {
       savingDraft.current = true;
@@ -848,8 +859,15 @@ export default function Workspace() {
     setMessage('Reverted last AI edit.');
   }
 
-  async function handleDownloadPdf() {
+  async function handleDownloadPdf(force = false) {
     if (!draft || downloadingPdf) return;
+    if (!force) {
+      const placeholders = extractUnfilledPlaceholders(draft.content);
+      if (placeholders.length > 0) {
+        setPlaceholderWarning({ action: 'pdf', placeholders });
+        return;
+      }
+    }
     setDownloadingPdf(true);
     setError('');
     try {
@@ -1242,6 +1260,7 @@ export default function Workspace() {
           {saved !== null && <p role="status" className="muted text-xs">{saved ? 'Theme preference saved.' : 'The theme is active for this visit.'}</p>}
         </section>
         <PrivacySettings />
+        {workspace.role === 'owner' && <AiConnectionStatus workspaceId={workspace.id} />}
         <DataExportTools />
         {session && <AccountTools onDeleted={() => {
           setAuthToken(null);
@@ -1796,6 +1815,37 @@ export default function Workspace() {
                   setMessage('Template saved to My templates.');
                 }}
               />
+            )}
+
+            {placeholderWarning && (
+              <Dialog
+                title="Unfilled placeholders detected"
+                fallbackFocus={main}
+                onClose={() => setPlaceholderWarning(null)}
+              >
+                <p>
+                  This document contains {placeholderWarning.placeholders.length} unfilled{' '}
+                  {placeholderWarning.placeholders.length === 1 ? 'placeholder' : 'placeholders'}:{' '}
+                  {placeholderWarning.placeholders.join(', ')}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => setPlaceholderWarning(null)}>Review document</Button>
+                  <Button
+                    tone="primary"
+                    onClick={() => {
+                      const action = placeholderWarning.action;
+                      setPlaceholderWarning(null);
+                      if (action === 'pdf') {
+                        void handleDownloadPdf(true);
+                      } else {
+                        void saveDocumentStatus('approved', true);
+                      }
+                    }}
+                  >
+                    {placeholderWarning.action === 'pdf' ? 'Export PDF anyway' : 'Approve anyway'}
+                  </Button>
+                </div>
+              </Dialog>
             )}
           </>
         );

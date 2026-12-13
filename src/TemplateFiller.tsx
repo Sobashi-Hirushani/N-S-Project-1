@@ -29,6 +29,7 @@ import type { ClientReportPayload, ReportMetricRow } from './report-metrics';
 import { sitePath } from './site-path';
 import {
   extractTemplateFields,
+  extractUnfilledPlaceholders,
   isAiFillableField,
   isBlankTemplate,
   renderFilledTemplate,
@@ -167,6 +168,7 @@ export default function TemplateFiller({
       .map(([k]) => k),
   );
   const [quickCheck, setQuickCheck] = useState<'draft' | 'pdf' | null>(null);
+  const [unfilledWarning, setUnfilledWarning] = useState<{ mode: 'draft' | 'pdf'; placeholders: string[] } | null>(null);
   const [focusKeyAfterExpand, setFocusKeyAfterExpand] = useState<string | null>(null);
 
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
@@ -444,7 +446,7 @@ export default function TemplateFiller({
       return;
     }
     if (!aiAvailable) {
-      setErrorMessage('AI is unavailable right now. Your entries were kept.');
+      setErrorMessage("AI isn't set up on this server. Your entries were kept.");
       return;
     }
 
@@ -511,11 +513,21 @@ export default function TemplateFiller({
         setStatusMessage('No blank text fields were filled. Numbers and dates stay blank until you add them.');
       }
     } catch (problem) {
-      setErrorMessage(
-        problem instanceof ApiError
-          ? problem.message
-          : 'AI could not fill the blanks right now. Your entries were kept.',
-      );
+      if (problem instanceof ApiError) {
+        if (problem.status === 401) {
+          setErrorMessage('Please sign in again. Your entries were kept.');
+        } else if (problem.status === 429) {
+          setErrorMessage('AI is busy, try again in a minute. Your entries were kept.');
+        } else if (problem.status === 403) {
+          setErrorMessage(problem.message || 'AI is turned off in Settings. Your entries were kept.');
+        } else if (problem.status >= 500) {
+          setErrorMessage(problem.message || "AI isn't set up on this server. Your entries were kept.");
+        } else {
+          setErrorMessage(problem.message || 'AI could not fill the blanks right now. Your entries were kept.');
+        }
+      } else {
+        setErrorMessage('AI could not fill the blanks right now. Your entries were kept.');
+      }
     } finally {
       setFillingAi(false);
     }
@@ -590,8 +602,35 @@ export default function TemplateFiller({
   }
 
   function requestSave(mode: 'draft' | 'pdf') {
-    if (uncheckedAiKeys.length) setQuickCheck(mode);
+    if (mode === 'pdf') {
+      const placeholders = extractUnfilledPlaceholders(finalSaveMarkdown);
+      if (placeholders.length > 0) {
+        setUnfilledWarning({ mode, placeholders });
+        return;
+      }
+    }
+    if (uncheckedAiKeys.length && mode === 'pdf') setQuickCheck(mode);
     else void submitSave(mode);
+  }
+
+  function handleReviewPlaceholders(placeholders: string[]) {
+    setUnfilledWarning(null);
+    if (!placeholders.length) return;
+    const targetToken = placeholders[0].toLowerCase();
+    const matchedField = fields.find((f) =>
+      f.token?.toLowerCase() === targetToken ||
+      targetToken.includes(f.key.toLowerCase()) ||
+      targetToken.includes(f.label.toLowerCase()),
+    );
+    if (matchedField) {
+      const isExtra = extraFields.some((f) => f.key === matchedField.key);
+      if (isExtra && !moreOpen) {
+        setMoreOpen(true);
+        setFocusKeyAfterExpand(matchedField.key);
+      } else {
+        fieldRefs.current[matchedField.key]?.focus();
+      }
+    }
   }
 
   function handleReviewAiFields() {
@@ -1009,6 +1048,26 @@ export default function TemplateFiller({
         </div>
       </div>
       <div className="template-filler-action-bar">
+        {unfilledWarning && (
+          <div className="template-filler-quick-check template-filler-quick-check--warning" role="alert" aria-label="Unfilled placeholders warning">
+            <p role="status">
+              Document contains {unfilledWarning.placeholders.length} unfilled {unfilledWarning.placeholders.length === 1 ? 'placeholder' : 'placeholders'}: {unfilledWarning.placeholders.join(', ')}
+            </p>
+            <Button onClick={() => handleReviewPlaceholders(unfilledWarning.placeholders)}>Review fields</Button>
+            <Button
+              tone="primary"
+              onClick={() => {
+                const m = unfilledWarning.mode;
+                setUnfilledWarning(null);
+                if (uncheckedAiKeys.length && m === 'pdf') setQuickCheck(m);
+                else void submitSave(m);
+              }}
+            >
+              Export anyway
+            </Button>
+            <Button onClick={() => setUnfilledWarning(null)}>Cancel</Button>
+          </div>
+        )}
         {quickCheck && (
           <div className="template-filler-quick-check" role="group" aria-label="Review AI suggestions">
             <p role="status">AI filled {uncheckedCount} {uncheckedCount === 1 ? 'field' : 'fields'}. Quick check?</p>

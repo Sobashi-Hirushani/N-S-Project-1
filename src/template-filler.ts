@@ -1129,3 +1129,17 @@ export function countTemplateCompletion(
   const filled = fields.filter((f) => Boolean((values[f.key] ?? '').trim())).length;
   return { total, filled, blank: Math.max(0, total - filled) };
 }
+
+export function extractUnfilledPlaceholders(content: string): string[] {
+  if (!content || typeof content !== 'string') return [];
+  const regex = /\[([A-Za-z0-9 _/-]{2,50})\](?!\()/g;
+  const matches: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(content)) !== null) {
+    const raw = m[1].trim();
+    if (raw && raw.toLowerCase() !== 'x') {
+      matches.push(`[${raw}]`);
+    }
+  }
+  return Array.from(new Set(matches));
+}

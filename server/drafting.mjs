@@ -40,6 +40,9 @@ function createGeminiClient(apiKey) {
 }
 
 async function requestStructuredDraft(ai, fetcher, { instruction, input, schema, maxOutputTokens }) {
+  if (!ai?.key) throw new Error('Gemini API key is not configured.');
+  if (!ai?.model) throw new Error('Gemini model is not configured.');
+
   if (fetcher && fetcher !== fetch) {
     const reply = await fetcher(
       'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(ai.model) + ':generateContent',
@@ -61,7 +64,7 @@ async function requestStructuredDraft(ai, fetcher, { instruction, input, schema,
   }
 
   const client = createGeminiClient(ai.key);
-  const model = ai.model || 'gemini-4-hydrogen';
+  const model = ai.model;
   const isGemini4 = model.startsWith('gemini-4-') || model.startsWith('gemini-3');
   const response = await client.models.generateContent({
     model,
@@ -329,28 +332,92 @@ export async function refineDraft({ content, instruction, memory, ai, fetcher = 
   return next;
 }
 
-function formatProviderError(err) {
+export function formatProviderError(err) {
   const status = err?.status;
   const msg = String(err?.message ?? '');
+  if (/API key is not configured/i.test(msg)) {
+    return { status: 503, error: "AI isn't set up on this server (GEMINI_API_KEY is not configured).", code: 'no_server_key' };
+  }
+  if (/model is not configured/i.test(msg)) {
+    return { status: 503, error: "AI isn't set up on this server (GEMINI_MODEL is not configured).", code: 'missing_model' };
+  }
   if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
-    return { status: 502, error: 'Gemini API key is missing or unauthorized. Check Settings > Secrets.' };
+    return { status: 502, error: 'AI key is unauthorized or invalid. Check server configuration.', code: 'invalid_key' };
+  }
+  if (status === 404 || /NOT_FOUND|model.*not found/i.test(msg)) {
+    return { status: 502, error: 'Configured AI model was not found by provider.', code: 'invalid_model' };
   }
   if (status === 429 || /RESOURCE_EXHAUSTED/i.test(msg)) {
-    return { status: 429, error: 'Gemini quota limit reached. Try again shortly or use template defaults.' };
+    return { status: 429, error: 'AI is busy, try again in a minute.', code: 'quota_busy' };
   }
-  return { status: 502, error: 'Gemini could not produce a valid draft. Try again or edit manually.' };
+  return { status: 502, error: 'AI could not produce a valid draft. Your entries were kept.', code: 'provider_error' };
 }
 
 export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits, fetcher, geminiDailyLimit = readGeminiDailyLimit() }) {
   workspace.get('/drafting', async (req, res) => {
     const limits = await getLimits(req.workspace.id);
     const allowance = limits.id === 'business' ? await businessDraftUsage(db, req.account.id, limits) : undefined;
+    const isConfigured = Boolean(ai?.key && ai?.model);
+    const providerStatus = !ai?.key ? 'no_server_key' : (!ai?.model ? 'missing_model' : 'ready');
     res.json({
-      ai: Boolean(ai) && Boolean(req.account.allowGemini),
+      ai: isConfigured && Boolean(req.account.allowGemini),
       allowGemini: Boolean(req.account.allowGemini),
-      providerAvailable: Boolean(ai),
+      providerAvailable: isConfigured,
+      providerStatus,
+      model: isConfigured ? ai.model : null,
       allowance,
     });
+  });
+
+  workspace.post('/drafting/test-connection', requireWriteAccess, async (req, res) => {
+    if (req.workspace.role !== 'owner') {
+      return res.status(403).json({ ok: false, error: 'Only workspace owners can test the AI connection.', code: 'forbidden' });
+    }
+    if (!ai?.key) {
+      return res.status(503).json({
+        ok: false,
+        code: 'no_server_key',
+        error: "AI isn't set up on this server (GEMINI_API_KEY is not configured).",
+      });
+    }
+    if (!ai?.model) {
+      return res.status(503).json({
+        ok: false,
+        code: 'missing_model',
+        error: "AI isn't set up on this server (GEMINI_MODEL is not configured).",
+      });
+    }
+
+    const start = Date.now();
+    try {
+      const data = await requestStructuredDraft(ai, fetcher, {
+        instruction: 'Confirm AI connectivity. Reply with a short JSON status confirmation.',
+        input: { ping: true },
+        schema: {
+          type: Type.OBJECT,
+          required: ['status'],
+          properties: {
+            status: { type: Type.STRING },
+          },
+        },
+        maxOutputTokens: 64,
+      });
+      const latencyMs = Date.now() - start;
+      return res.json({
+        ok: true,
+        model: ai.model,
+        latencyMs,
+        responseStatus: data?.status || 'ok',
+        message: `Successfully connected to Gemini using model "${ai.model}" (${latencyMs}ms).`,
+      });
+    } catch (err) {
+      const formatted = formatProviderError(err);
+      return res.status(formatted.status).json({
+        ok: false,
+        code: formatted.code,
+        error: formatted.error,
+      });
+    }
   });
   workspace.post('/drafting/guidance', requireWriteAccess, async (req, res) => {
     if (req.workspace.role === 'viewer') return res.sendStatus(403);
@@ -508,7 +575,10 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
         }
         brief = brief.trim();
       }
-      if (useAi === true && !ai) return res.status(503).json({ error: 'Gemini drafting is unavailable.' });
+      if (useAi === true && (!ai?.key || !ai?.model)) {
+        const errorMsg = !ai?.key ? "AI isn't set up on this server." : "AI model is not configured on this server.";
+        return res.status(503).json({ error: errorMsg, code: !ai?.key ? 'no_server_key' : 'missing_model' });
+      }
       const context = await resolveDraftContext(db, req.workspace, req.body ?? {});
       if (context.error) return res.status(context.status).json({ error: context.error });
       if (req.body?.guidancePreview !== undefined && req.body.guidancePreview !== context.memory) {
@@ -543,10 +613,11 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
     boundedOperation(2)(async (req, res) => {
       if (req.workspace.role === 'viewer') return res.sendStatus(403);
       if (!req.account.allowGemini) {
-        return res.status(403).json({ error: 'Gemini is disabled in your privacy settings.' });
+        return res.status(403).json({ error: 'Gemini is disabled in your privacy settings.', code: 'user_disabled' });
       }
-      if (!ai) {
-        return res.status(503).json({ error: 'Gemini AI auto-fill is unavailable because no Gemini API key is configured on the server.' });
+      if (!ai?.key || !ai?.model) {
+        const errorMsg = !ai?.key ? "AI isn't set up on this server." : "AI model is not configured on this server.";
+        return res.status(503).json({ error: errorMsg, code: !ai?.key ? 'no_server_key' : 'missing_model' });
       }
 
       const { templateTitle, templateKind, templateContent, requirements = '', fields } = req.body ?? {};

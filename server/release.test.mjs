@@ -30,7 +30,7 @@ test('upload policy gates large tiers and streaming always removes transient fil
     assert.deepEqual(await readdir(directory), []);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
-import { fillTemplateWithAi, generateDraft } from './drafting.mjs';
+import { fillTemplateWithAi, formatProviderError, generateDraft, mountDrafting } from './drafting.mjs';
 
 test('CSV and workbook imports compute exact decimal totals', async () => {
   const values = [['metric', 'value'], ['Clicks', 0.1], ['Clicks', 0.2]];
@@ -355,4 +355,82 @@ test('buildPdf formats metadata boxes, headings, checklists, and tables', async 
   } finally {
     await pdf.destroy();
   }
+});
+
+test('Phase 1: AI connection rejects unconfigured models, maps granular statuses, and secures admin test endpoint', async () => {
+  // 1. Rejects missing model or key without falling back to hardcoded models
+  await assert.rejects(
+    generateDraft({ kind: 'sop', brief: 'Test', ai: { key: 'test-key' } }),
+    /Gemini model is not configured/,
+  );
+  await assert.rejects(
+    generateDraft({ kind: 'sop', brief: 'Test', ai: { model: 'gemini-test' } }),
+    /Gemini API key is not configured/,
+  );
+
+  // 2. formatProviderError maps granular status codes and masks sensitive provider internals
+  assert.deepEqual(formatProviderError(new Error('Gemini model is not configured.')), {
+    status: 503,
+    error: "AI isn't set up on this server (GEMINI_MODEL is not configured).",
+    code: 'missing_model',
+  });
+  assert.deepEqual(formatProviderError(new Error('Gemini API key is not configured.')), {
+    status: 503,
+    error: "AI isn't set up on this server (GEMINI_API_KEY is not configured).",
+    code: 'no_server_key',
+  });
+  assert.deepEqual(formatProviderError({ status: 429, message: 'RESOURCE_EXHAUSTED' }), {
+    status: 429,
+    error: 'AI is busy, try again in a minute.',
+    code: 'quota_busy',
+  });
+  assert.deepEqual(formatProviderError({ status: 403, message: 'API_KEY_INVALID' }), {
+    status: 502,
+    error: 'AI key is unauthorized or invalid. Check server configuration.',
+    code: 'invalid_key',
+  });
+
+  // 3. mountDrafting status check and owner-only test-connection endpoint
+  const registeredRoutes = {};
+  const mockWorkspace = {
+    get(path, handler) { registeredRoutes[`GET ${path}`] = handler; },
+    post(path, ...handlers) { registeredRoutes[`POST ${path}`] = handlers[handlers.length - 1]; },
+  };
+  mountDrafting({
+    workspace: mockWorkspace,
+    db: {},
+    ai: { key: 'test-key', model: 'gemini-2.5-flash' },
+    requireWriteAccess: (_req, _res, next) => next?.(),
+    getLimits: async () => ({ id: 'starter', operations: 10 }),
+    fetcher: async () => Response.json({ candidates: [{ content: { parts: [{ text: '{"status":"ok"}' }] } }] }),
+  });
+
+  // Verify GET /drafting returns ready status
+  let statusResult;
+  await registeredRoutes['GET /drafting'](
+    { workspace: { id: 'w1' }, account: { id: 'a1', allowGemini: true } },
+    { json: (res) => { statusResult = res; } },
+  );
+  assert.equal(statusResult.providerStatus, 'ready');
+  assert.equal(statusResult.model, 'gemini-2.5-flash');
+  assert.equal(statusResult.ai, true);
+
+  // Verify non-owner is rejected with 403 on test-connection
+  let nonOwnerStatus, nonOwnerBody;
+  await registeredRoutes['POST /drafting/test-connection'](
+    { workspace: { id: 'w1', role: 'member' } },
+    { status: (code) => { nonOwnerStatus = code; return { json: (b) => { nonOwnerBody = b; } }; } },
+  );
+  assert.equal(nonOwnerStatus, 403);
+  assert.match(nonOwnerBody.error, /Only workspace owners/);
+
+  // Verify owner receives successful test result
+  let ownerBody;
+  await registeredRoutes['POST /drafting/test-connection'](
+    { workspace: { id: 'w1', role: 'owner' } },
+    { json: (b) => { ownerBody = b; } },
+  );
+  assert.equal(ownerBody.ok, true);
+  assert.equal(ownerBody.model, 'gemini-2.5-flash');
+  assert.equal(ownerBody.responseStatus, 'ok');
 });
