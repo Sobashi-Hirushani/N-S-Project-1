@@ -1,5 +1,6 @@
 import { createMailQueue, readMailQueueKey } from './mail-queue.mjs';
 import { migrateMailOutbox } from './migrations/006-mail-outbox.mjs';
+import { migrateDocumentSaveIdempotency } from './migrations/007-document-save-idempotency.mjs';
 import { readUploadPolicy } from './upload-policy.mjs';
 import { migrateBusinessDraftUsage } from './migrations/005-business-draft-usage.mjs';
 import express from 'express';
@@ -79,6 +80,7 @@ async function migrate() {
   await migrateInvitationManagement(db);
   await migrateBusinessDraftUsage(db);
   await migrateMailOutbox(db);
+  await migrateDocumentSaveIdempotency(db);
   const [memoryTimestamp] = await db.execute("SELECT COLUMN_NAME FROM information_schema.columns WHERE table_schema=DATABASE() AND TABLE_NAME='workspaces' AND COLUMN_NAME='memory_saved_at'");
   if (!memoryTimestamp.length) await db.query('ALTER TABLE workspaces ADD COLUMN memory_saved_at DATETIME NULL');
   const [statuses] = await db.execute("SELECT TABLE_NAME AS tableName, COLUMN_TYPE AS type FROM information_schema.columns WHERE table_schema=DATABASE() AND TABLE_NAME IN ('documents','document_versions') AND COLUMN_NAME='status'");
@@ -94,11 +96,8 @@ if (process.argv.includes('--migrate')) {
   try { await migrate(); } finally { await db.end(); }
 } else {
   if (process.env.DB_MIGRATE_ON_START === '1') await migrate();
-  const { SMTP_URL, MAIL_FROM, GEMINI_API_KEY, GEMINI_MODEL } = process.env;
+  const { SMTP_URL, MAIL_FROM } = process.env;
   if (Boolean(SMTP_URL) !== Boolean(MAIL_FROM)) throw new Error('Set both SMTP_URL and MAIL_FROM to enable email.');
-  if (GEMINI_API_KEY && !GEMINI_MODEL) {
-    console.error('[AI Configuration Error] GEMINI_MODEL is not set. Gemini drafting is disabled until a valid model is configured in the environment.');
-  }
   const mail = SMTP_URL ? nodemailer.createTransport({
     url: SMTP_URL, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 25000,
   }) : null;
@@ -132,7 +131,12 @@ if (process.argv.includes('--migrate')) {
     email === process.env.MAIL_QUEUE_ADMIN_EMAIL.trim().toLowerCase() ? mailQueue.status() : null : undefined;
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
   const googleSignIn = GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET } : undefined;
-  const ai = GEMINI_API_KEY ? { key: GEMINI_API_KEY, model: GEMINI_MODEL || null, configError: !GEMINI_MODEL ? 'missing_model' : undefined } : undefined;
+  const geminiApiKey = typeof process.env.GEMINI_API_KEY === 'string' ? process.env.GEMINI_API_KEY.trim() : '';
+  const defaultGeminiModel = (typeof process.env.GEMINI_MODEL === 'string' && process.env.GEMINI_MODEL.trim()) || 'gemini-4-hydrogen';
+  if (!geminiApiKey) {
+    console.warn('[AI] GEMINI_API_KEY is not set; AI drafting is disabled until configured in the environment.');
+  }
+  const ai = geminiApiKey ? { key: geminiApiKey, model: defaultGeminiModel } : undefined;
   const app = createApp({ db, origin: origin.origin, basePath, secureCookies: origin.protocol === 'https:', allowDynamicOrigin,
     trialEnabled: process.env.TRIAL_ENABLED !== 'false', ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus,
     businessMonthlyAiLimit: readBusinessMonthlyAiLimit(process.env.BUSINESS_MONTHLY_AI_LIMIT),

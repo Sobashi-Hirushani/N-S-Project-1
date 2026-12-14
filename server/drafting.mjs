@@ -32,6 +32,7 @@ function createGeminiClient(apiKey) {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: 25000,
       headers: {
         'User-Agent': 'aistudio-build',
       },
@@ -341,14 +342,20 @@ export function formatProviderError(err) {
   if (/model is not configured/i.test(msg)) {
     return { status: 503, error: "AI isn't set up on this server (GEMINI_MODEL is not configured).", code: 'missing_model' };
   }
-  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID/i.test(msg)) {
+  if (status === 401 || /UNAUTHENTICATED|auth.*expired|invalid authentication/i.test(msg)) {
+    return { status: 502, error: 'AI authentication expired or failed. Check server configuration.', code: 'auth_expired' };
+  }
+  if (status === 403 || /PERMISSION_DENIED|API_KEY_INVALID|API key not valid/i.test(msg) || (status === 400 && /api[_ ]?key/i.test(msg))) {
     return { status: 502, error: 'AI key is unauthorized or invalid. Check server configuration.', code: 'invalid_key' };
   }
-  if (status === 404 || /NOT_FOUND|model.*not found/i.test(msg)) {
-    return { status: 502, error: 'Configured AI model was not found by provider.', code: 'invalid_model' };
+  if (status === 404 || /NOT_FOUND|model.*not found/i.test(msg) || (status === 400 && /\bmodel\b/i.test(msg))) {
+    return { status: 502, error: 'Configured AI model was not found or is unsupported by the provider.', code: 'invalid_model' };
   }
   if (status === 429 || /RESOURCE_EXHAUSTED/i.test(msg)) {
     return { status: 429, error: 'AI is busy, try again in a minute.', code: 'quota_busy' };
+  }
+  if (/timeout|timed out|AbortError|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|fetch failed/i.test(msg)) {
+    return { status: 504, error: 'AI provider timed out or could not be reached. Your entries were kept.', code: 'provider_timeout' };
   }
   return { status: 502, error: 'AI could not produce a valid draft. Your entries were kept.', code: 'provider_error' };
 }
@@ -415,6 +422,7 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
       return res.status(formatted.status).json({
         ok: false,
         code: formatted.code,
+        model: ai.model,
         error: formatted.error,
       });
     }
@@ -525,7 +533,7 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
     } catch (err) {
       await releaseAiSlot({ id: slot.id, workspaceId, business: slot.business });
       const formatted = formatProviderError(err);
-      return res.status(formatted.status).json({ error: formatted.error });
+      return res.status(formatted.status).json({ error: formatted.error, code: formatted.code });
     }
 
     const completed = await commitAiSlot({ id: slot.id, workspaceId, business: slot.business });
@@ -663,7 +671,7 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
       } catch (err) {
         await releaseAiSlot({ id: slot.id, workspaceId, business: slot.business });
         const formatted = formatProviderError(err);
-        return res.status(formatted.status).json({ error: formatted.error });
+        return res.status(formatted.status).json({ error: formatted.error, code: formatted.code });
       }
 
       const completed = await commitAiSlot({ id: slot.id, workspaceId, business: slot.business });

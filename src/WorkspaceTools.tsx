@@ -222,13 +222,38 @@ export function PrivacySettings() {
 
 export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
   const [testing, setTesting] = useState(false);
+  const [serverStatus, setServerStatus] = useState<{
+    providerStatus: string;
+    model: string | null;
+    allowGemini: boolean;
+  } | null>(null);
   const [result, setResult] = useState<{
     ok: boolean;
     message: string;
+    code?: string;
     model?: string;
     latencyMs?: number;
     error?: string;
   } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api<{ providerStatus?: string; model?: string | null; allowGemini?: boolean }>(
+      `/workspaces/${workspaceId}/drafting`,
+    )
+      .then((status) => {
+        if (!active) return;
+        setServerStatus({
+          providerStatus: status.providerStatus ?? 'unknown',
+          model: status.model ?? null,
+          allowGemini: status.allowGemini !== false,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [workspaceId]);
 
   async function handleTest() {
     setTesting(true);
@@ -237,6 +262,7 @@ export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
       const data = await api<{
         ok: boolean;
         message: string;
+        code?: string;
         model?: string;
         latencyMs?: number;
         error?: string;
@@ -246,6 +272,7 @@ export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
       if (err instanceof ApiError) {
         setResult({
           ok: false,
+          code: err.code,
           message: err.message,
           error: err.message,
         });
@@ -260,12 +287,27 @@ export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  const statusLabel =
+    serverStatus?.providerStatus === 'ready'
+      ? `Server key configured · Model: ${serverStatus.model ?? 'default'}`
+      : serverStatus?.providerStatus === 'no_server_key'
+        ? 'No server GEMINI_API_KEY configured'
+        : serverStatus?.providerStatus === 'missing_model'
+          ? 'No GEMINI_MODEL configured'
+          : 'Checking server configuration…';
+
   return (
     <section className="panel settings-panel">
       <h2>AI connection status</h2>
       <p className="muted">
-        Admin diagnostic tool to test live communication with the configured Gemini model. Never reveals API credentials.
+        Owner diagnostic tool to test live communication with the configured Gemini model. API keys remain strictly on the server.
       </p>
+      {serverStatus && (
+        <p className="text-xs muted m-0">
+          Status: <strong>{statusLabel}</strong>
+          {!serverStatus.allowGemini && ' · Account AI privacy toggle is currently off'}
+        </p>
+      )}
       <div className="grid gap-3">
         <div>
           <Button onClick={handleTest} disabled={testing} tone="primary">
@@ -281,8 +323,16 @@ export function AiConnectionStatus({ workspaceId }: { workspaceId: string }) {
                 : 'bg-rose-50 text-rose-900 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-200 dark:border-rose-800'
             }`}
           >
-            <p className="font-semibold">{result.ok ? 'Connection successful' : 'Connection failed'}</p>
+            <p className="font-semibold">
+              {result.ok ? 'Connection successful' : 'Connection failed'}
+              {result.code ? ` (${result.code})` : ''}
+            </p>
             <p className="mt-1">{result.message}</p>
+            {(result.code === 'no_server_key' || result.code === 'invalid_key' || result.code === 'auth_expired') && (
+              <p className="text-xs opacity-90 mt-1">
+                Configure a valid GEMINI_API_KEY in Settings &gt; Secrets or your server environment variables, then test again.
+              </p>
+            )}
             {result.latencyMs !== undefined && (
               <p className="text-xs opacity-80 mt-1">Response time: {result.latencyMs}ms</p>
             )}

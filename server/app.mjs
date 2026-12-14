@@ -1,5 +1,5 @@
 import starterTemplates from '../config/starter-templates.json' with { type: 'json' };
-import { insertDocument, trialDocumentLimitMessage } from './document-creation.mjs';
+import { computeSaveRequestHash, createDocumentAtomic, trialDocumentLimitMessage } from './document-creation.mjs';
 import express from 'express';
 import { createBilling, readBusinessMonthlyAiLimit } from './billing.mjs';
 import { summarizeMetrics } from './reporting.mjs';
@@ -9,7 +9,7 @@ import { mountEmailVerification, requireVerifiedEmail } from './email-verificati
 import { mountPrivacy } from './privacy.mjs';
 import { mountGoogleSignIn } from './google-sign-in.mjs';
 import { mountAccount } from './account.mjs';
-import { mountClientReports } from './client-reports.mjs';
+import { mountClientReports, validateReport } from './client-reports.mjs';
 import { mountDocumentLibrary, readDocument, updateDocument } from './document-library.mjs';
 import { mountDocumentGuides } from './document-guides.mjs';
 import { mountDrafting } from './drafting.mjs';
@@ -511,7 +511,26 @@ export function createApp({ db, origin, basePath = '', secureCookies, allowDynam
   workspace.post('/documents', billing.requireWriteAccess, async (req, res) => {
     if (req.workspace.role === 'viewer') return fail(res, 403, 'Editors and owners can create documents.');
     let { kind } = req.body ?? {};
-    const { title, templateId, initialContent } = req.body ?? {};
+    const { title, templateId, initialContent, status = 'draft', reportPayload } = req.body ?? {};
+    const headerKey = req.get('Idempotency-Key');
+    const bodyKey = req.body?.idempotencyKey;
+    if (headerKey !== undefined && bodyKey !== undefined && headerKey !== bodyKey) {
+      return fail(res, 400, 'Conflicting idempotency keys provided.');
+    }
+    const rawKey = headerKey !== undefined ? headerKey : bodyKey;
+    let idempotencyKey = null;
+    if (rawKey !== undefined && rawKey !== null && rawKey !== '') {
+      if (typeof rawKey !== 'string' || !/^[a-zA-Z0-9._:-]{8,128}$/.test(rawKey)) {
+        return fail(res, 400, 'Invalid Idempotency-Key format.');
+      }
+      idempotencyKey = rawKey;
+    }
+    if (typeof status !== 'string' || !['draft', 'needs-review', 'approved'].includes(status)) {
+      return fail(res, 400, 'Choose a valid document status.');
+    }
+    if (status === 'approved' && req.workspace.role !== 'owner') {
+      return fail(res, 403, 'Only owners can approve documents.');
+    }
     if (initialContent !== undefined && (templateId !== undefined || typeof initialContent !== 'string' ||
         !initialContent.trim() || initialContent.length > 16000)) {
       return fail(res, 400, 'Enter document text of up to 16,000 characters.');
@@ -540,10 +559,35 @@ export function createApp({ db, origin, basePath = '', secureCookies, allowDynam
     }
     const name = typeof title === 'string' ? title.trim() : '';
     if (!kinds.has(kind) || !name || name.length > 160) return fail(res, 400, 'Choose a document type and enter a title.');
+    if (status !== 'draft' && !content.trim()) return fail(res, 400, 'Enter a title and valid document content.');
+    let validatedReport = null;
+    if (reportPayload !== undefined && reportPayload !== null) {
+      if (kind !== 'report') return fail(res, 400, 'Report data can only be saved with a report document.');
+      validatedReport = validateReport(reportPayload);
+      if (!validatedReport) {
+        return fail(res, 400, 'Enter a client, valid periods, sources and unique metrics with plain decimal values.');
+      }
+    }
     const id = randomUUID();
-    const created = await insertDocument(db, billing.getLimits, { id, workspaceId: req.workspace.id, kind, title: name, content });
-    if (!created) return fail(res, 409, trialDocumentLimitMessage(kind));
-    res.status(201).json({ id, kind, title: name, content, status: 'draft', revision: 0, archived: false });
+    const requestHash = computeSaveRequestHash({ kind, title: name, content, status, reportPayload: validatedReport });
+    const result = await createDocumentAtomic(db, billing.getLimits, {
+      id,
+      workspaceId: req.workspace.id,
+      kind,
+      title: name,
+      content,
+      status,
+      reportPayload: validatedReport,
+      idempotencyKey,
+      requestHash,
+    });
+    if (result.outcome === 'idempotency_conflict') {
+      return fail(res, 409, 'This save key was already used with different document data.');
+    }
+    if (result.outcome === 'trial_limit') return fail(res, 409, trialDocumentLimitMessage(kind));
+    if (result.outcome === 'missing_client') return fail(res, 404, 'Client profile not found.');
+    if (result.outcome === 'replayed') return res.status(200).json(result.document);
+    res.status(201).json(result.document);
   });
 
   workspace.post('/reports/metrics', limitImports, billing.requireWriteAccess, (req, res) => {

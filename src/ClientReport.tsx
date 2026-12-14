@@ -3,10 +3,12 @@ import { BusinessDraftAllowance } from './BusinessDraftAllowance';
 import type { DraftAllowance } from './BusinessDraftAllowance';
 import { sitePath } from './site-path';
 import commercial from '../config/commercial.json';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
 import { Button, Input, Select, State, Stepper } from './ui';
+import { validateClientReportStep0, validateClientReportStep1 } from './report-validation';
+import type { ValidationIssue } from './report-validation';
 
 type Metric = { metric: string; unit: string; current: string; previous: string };
 type DateRange = { start: string; end: string };
@@ -52,8 +54,8 @@ function downloadSampleCsv() {
   URL.revokeObjectURL(url);
 }
 
-export default function ClientReport({ workspaceId, documentId, currentText, disabled, onDraft }: {
-  workspaceId: string; documentId: string; currentText: string; disabled: boolean; onDraft: (text: string) => void;
+export default function ClientReport({ workspaceId, documentId, currentText, disabled, onDraft, onDirtyChange }: {
+  workspaceId: string; documentId: string; currentText: string; disabled: boolean; onDraft: (text: string) => void; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [step, setStep] = useState(0);
   const stepHeading = useRef<HTMLHeadingElement>(null);
@@ -69,11 +71,33 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
   const [file, setFile] = useState<File | null>(null);
   const [candidate, setCandidate] = useState('');
   const [failure, setFailure] = useState('');
+  const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const baseId = useId();
+  const clientNameId = `${baseId}-clientName`;
+  const periodStartId = `${baseId}-periodStart`;
+  const periodEndId = `${baseId}-periodEnd`;
+  const comparisonStartId = `${baseId}-comparisonStart`;
+  const comparisonEndId = `${baseId}-comparisonEnd`;
+  const sourceId = `${baseId}-source`;
+  const comparisonSourceId = `${baseId}-comparisonSource`;
+  const errorSummaryHeadingId = `${baseId}-errorSummaryHeading`;
+  const metricRowId = (idx: number, col: 'metric' | 'unit' | 'current' | 'previous') =>
+    `${baseId}-metric-${idx}-${col}`;
   const workspace = '/workspaces/' + workspaceId;
   const path = workspace + '/documents/' + documentId + '/report';
+
+  const fieldErrors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const issue of validationIssues) {
+      if (!Object.hasOwn(map, issue.fieldKey)) {
+        map[issue.fieldKey] = issue.message;
+      }
+    }
+    return map;
+  }, [validationIssues]);
 
   useEffect(() => {
     let active = true;
@@ -96,6 +120,13 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
   const locked = disabled || busy;
   const guidance = useDraftGuidance(workspaceId, locked, true);
   const dirty = JSON.stringify(data) !== JSON.stringify(saved?.payload);
+  const hasUnsavedReportEdits = Boolean(saved) && JSON.stringify(data) !== JSON.stringify(saved?.payload ?? initial);
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedReportEdits);
+  }, [hasUnsavedReportEdits, onDirtyChange]);
+  useEffect(() => {
+    return () => { onDirtyChange?.(false); };
+  }, [onDirtyChange]);
   const canCompile = Boolean(saved?.payload) && !dirty;
   const currentValue = (value: string) => value || 'Missing';
   const canAppend = currentText.length + candidate.length + 2 <= 16000;
@@ -117,8 +148,26 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     setStep(next);
     setFile(null);
     setFailure('');
+    setValidationIssues([]);
     setConfirmReplace(false);
     requestAnimationFrame(() => stepHeading.current?.focus());
+  }
+
+  function clearValidationKeys(...keys: string[]) {
+    setValidationIssues((prev) => {
+      if (prev.length === 0) return prev;
+      const keySet = new Set(keys);
+      const next = prev.filter((item) => !keySet.has(item.fieldKey));
+      return next.length === prev.length ? prev : next;
+    });
+  }
+
+  function focusFieldById(targetId: string) {
+    const el = document.getElementById(targetId);
+    if (el instanceof HTMLElement) {
+      el.focus();
+      el.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function update(next: ReportData) {
@@ -133,6 +182,9 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
         ...data,
         metrics: data.metrics.map((item, idx) => idx === emptyIndex ? { ...item, ...preset } : item),
       });
+      setValidationIssues((prev) =>
+        prev.filter((item) => item.fieldKey !== `metric-${emptyIndex}-metric` && item.fieldKey !== `metric-${emptyIndex}-unit`),
+      );
       return;
     }
     if (data.metrics.length >= maxMetrics) return;
@@ -142,9 +194,71 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     });
   }
 
+  function handleStep0Submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = validateClientReportStep0({
+      clientName: data.clientName,
+      periodStart: data.period.start,
+      periodEnd: data.period.end,
+      comparison: data.comparison,
+      ids: {
+        clientNameId,
+        periodStartId,
+        periodEndId,
+        comparisonStartId,
+        comparisonEndId,
+      },
+    });
+    if (!result.valid && result.firstIssue) {
+      setValidationIssues(result.issues);
+      setFailure('');
+      focusFieldById(result.firstIssue.targetId);
+      return;
+    }
+    setValidationIssues([]);
+    goTo(1);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!saved) return;
+    const step1Result = validateClientReportStep1({
+      source: data.source,
+      comparisonEnabled: Boolean(data.comparison),
+      comparisonSource: data.comparisonSource,
+      metrics: data.metrics,
+      ids: {
+        sourceId,
+        comparisonSourceId,
+        metricRowId,
+      },
+    });
+    if (!step1Result.valid && step1Result.firstIssue) {
+      setValidationIssues(step1Result.issues);
+      setFailure('');
+      focusFieldById(step1Result.firstIssue.targetId);
+      return;
+    }
+    const step0Result = validateClientReportStep0({
+      clientName: data.clientName,
+      periodStart: data.period.start,
+      periodEnd: data.period.end,
+      comparison: data.comparison,
+      ids: {
+        clientNameId,
+        periodStartId,
+        periodEndId,
+        comparisonStartId,
+        comparisonEndId,
+      },
+    });
+    if (!step0Result.valid) {
+      setFailure(
+        `${step0Result.firstIssue?.message ?? 'Check client and reporting dates.'} Use Back to update Client and period.`,
+      );
+      return;
+    }
+    setValidationIssues([]);
     void run('Report data saved. Review the calculated changes before compiling.', async () => {
       const result = await api<SavedReport>(path, 'PUT', { revision: saved.revision, payload: { ...data, metrics: data.comparison ? data.metrics : data.metrics.map((item) => ({ ...item, previous: '' })) } });
       setSaved(result);
@@ -185,6 +299,7 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
       }
       if (merged.length > maxMetrics) throw new Error('Use at most 30 metrics per report.');
       const source = (mapping === 'ga4' ? 'GA4 summary · ' : mapping === 'gsc' ? 'Search Console summary · ' : '') + file.name;
+      setValidationIssues([]);
       update({ ...data, metrics: merged, ...(target === 'current'
         ? { source: data.source || source.slice(0, 120) } : { comparisonSource: data.comparisonSource || source.slice(0, 120) }) });
     });
@@ -203,11 +318,37 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
     <Stepper steps={steps} current={step} disabled={locked} onSelect={(index) => { if (index < step) goTo(index); }} />
     <div key={step} className="grid gap-3 step-transition">
     <h3 ref={stepHeading} tabIndex={-1}>{steps[step]}</h3>
-    {step === 0 && <form className="grid gap-3" onSubmit={event => { event.preventDefault(); goTo(1); }}>
+    {validationIssues.length > 0 && (
+      <div role="alert" className="error-summary" aria-labelledby={errorSummaryHeadingId}>
+        <p id={errorSummaryHeadingId} className="error-summary-title">
+          {validationIssues.length === 1
+            ? 'Please fix 1 issue before continuing:'
+            : `Please fix ${validationIssues.length} issues before continuing:`}
+        </p>
+        <ul className="error-summary-list">
+          {validationIssues.map((issue) => (
+            <li key={`${issue.fieldKey}-${issue.targetId}`}>
+              <button
+                type="button"
+                className="error-summary-link"
+                onClick={() => focusFieldById(issue.targetId)}
+              >
+                {issue.label}: {issue.message}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    {step === 0 && <form className="grid gap-3" noValidate onSubmit={handleStep0Submit}>
       <fieldset className="grid gap-2" disabled={locked}>
         <legend>Client and dates</legend>
-        <Input label="Client name" required maxLength={120} value={data.clientName}
-          onChange={(event) => update({ ...data, clientId: '', clientName: event.target.value })} />
+        <Input id={clientNameId} label="Client name" required maxLength={120} value={data.clientName}
+          error={fieldErrors.clientName}
+          onChange={(event) => {
+            update({ ...data, clientId: '', clientName: event.target.value });
+            clearValidationKeys('clientName');
+          }} />
         <Select label="Report type" value={data.reportType ?? ''} onChange={event => update({ ...data, reportType: event.target.value || undefined })}>
           <option value="">Select a report type</option>
           {reportTypes.map(type => <option key={type}>{type}</option>)}
@@ -218,20 +359,38 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
           const [year, number] = month.split('-').map(Number);
           const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
           update({ ...data, period: { start: month + '-01', end: month + '-' + last } });
+          clearValidationKeys('periodStart', 'periodEnd', 'comparisonEnd');
         }} />
-        <Input label="Reporting period start" type="date" required value={data.period.start}
-          onChange={(event) => update({ ...data, period: { ...data.period, start: event.target.value } })} />
-        <Input label="Reporting period end" type="date" required min={data.period.start} value={data.period.end}
-          onChange={(event) => update({ ...data, period: { ...data.period, end: event.target.value } })} />
+        <Input id={periodStartId} label="Reporting period start" type="date" required value={data.period.start}
+          error={fieldErrors.periodStart}
+          onChange={(event) => {
+            update({ ...data, period: { ...data.period, start: event.target.value } });
+            clearValidationKeys('periodStart', 'periodEnd', 'comparisonEnd');
+          }} />
+        <Input id={periodEndId} label="Reporting period end" type="date" required min={data.period.start} value={data.period.end}
+          error={fieldErrors.periodEnd}
+          onChange={(event) => {
+            update({ ...data, period: { ...data.period, end: event.target.value } });
+            clearValidationKeys('periodStart', 'periodEnd');
+          }} />
         <label><input type="checkbox" checked={Boolean(data.comparison)} onChange={(event) => {
           setTarget('current');
+          clearValidationKeys('comparisonStart', 'comparisonEnd');
           update({ ...data, comparison: event.target.checked ? blankRange : null });
         }} /> Include a comparison period</label>
         {data.comparison && <>
-          <Input label="Comparison period start" type="date" required value={data.comparison.start}
-            onChange={(event) => update({ ...data, comparison: { ...data.comparison!, start: event.target.value } })} />
-          <Input label="Comparison period end" type="date" required min={data.comparison.start} value={data.comparison.end}
-            onChange={(event) => update({ ...data, comparison: { ...data.comparison!, end: event.target.value } })} />
+          <Input id={comparisonStartId} label="Comparison period start" type="date" required value={data.comparison.start}
+            error={fieldErrors.comparisonStart}
+            onChange={(event) => {
+              update({ ...data, comparison: { ...data.comparison!, start: event.target.value } });
+              clearValidationKeys('comparisonStart', 'comparisonEnd');
+            }} />
+          <Input id={comparisonEndId} label="Comparison period end" type="date" required min={data.comparison.start} value={data.comparison.end}
+            error={fieldErrors.comparisonEnd}
+            onChange={(event) => {
+              update({ ...data, comparison: { ...data.comparison!, end: event.target.value } });
+              clearValidationKeys('comparisonStart', 'comparisonEnd');
+            }} />
         </>}
       </fieldset>
       <Button type="submit" tone="primary" disabled={locked}>Continue to add data</Button>
@@ -259,13 +418,21 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
         <Button type="submit" disabled={!file}>Import metrics</Button>
       </fieldset>
     </form>
-    <form className="grid gap-3" onSubmit={submit}>
+    <form className="grid gap-3" noValidate onSubmit={submit}>
       <fieldset className="grid gap-2" disabled={locked}>
         <legend>Metrics and sources</legend>
-        <Input label="Reporting source" hint="Where these numbers came from, e.g. Google Analytics or November invoice sheet." required maxLength={120} value={data.source}
-          onChange={(event) => update({ ...data, source: event.target.value })} />
-        {data.comparison && <Input label="Comparison source" required maxLength={120} value={data.comparisonSource}
-            onChange={(event) => update({ ...data, comparisonSource: event.target.value })} />}
+        <Input id={sourceId} label="Reporting source" hint="Where these numbers came from, e.g. Google Analytics or November invoice sheet." required maxLength={120} value={data.source}
+          error={fieldErrors.source}
+          onChange={(event) => {
+            update({ ...data, source: event.target.value });
+            clearValidationKeys('source');
+          }} />
+        {data.comparison && <Input id={comparisonSourceId} label="Comparison source" required maxLength={120} value={data.comparisonSource}
+            error={fieldErrors.comparisonSource}
+            onChange={(event) => {
+              update({ ...data, comparisonSource: event.target.value });
+              clearValidationKeys('comparisonSource');
+            }} />}
         <div className="metric-preset-bar" aria-label="Quick-add common metrics">
           <span className="metric-preset-label">Quick-add common metrics</span>
           {metricPresets.map(preset => <Button key={preset.metric} tone="neutral"
@@ -276,19 +443,43 @@ export default function ClientReport({ workspaceId, documentId, currentText, dis
         </div>
         <p className="muted">Use one row per metric and the same unit for both periods. Leave unavailable values blank.</p>
         {data.metrics.map((metric, index) => {
-          const updateRow = (values: Partial<Metric>) => update({ ...data, metrics: data.metrics.map((item, row) =>
-            row === index ? { ...item, ...values } : item) });
+          const updateRow = (values: Partial<Metric>) => {
+            update({ ...data, metrics: data.metrics.map((item, row) =>
+              row === index ? { ...item, ...values } : item) });
+            setValidationIssues((prev) => {
+              if (prev.length === 0) return prev;
+              return prev.filter((item) => {
+                if ('metric' in values) {
+                  if (item.fieldKey === `metric-${index}-metric`) return false;
+                  if (item.fieldKey.endsWith('-metric') && item.message.startsWith('Duplicate metric')) return false;
+                }
+                if ('unit' in values && item.fieldKey === `metric-${index}-unit`) return false;
+                if (('current' in values || 'previous' in values) &&
+                  (item.fieldKey === `metric-${index}-current` || item.fieldKey === `metric-${index}-previous`)) {
+                  return false;
+                }
+                return true;
+              });
+            });
+          };
           return <fieldset key={index} className="report-metric">
             <legend>Metric {index + 1}</legend>
-            <Input label={'Metric name ' + (index + 1)} value={metric.metric} required maxLength={60}
+            <Input id={metricRowId(index, 'metric')} label={'Metric name ' + (index + 1)} value={metric.metric} required maxLength={60}
+              error={fieldErrors[`metric-${index}-metric`]}
               onChange={(event) => updateRow({ metric: event.target.value })} />
-            <Input label={'Unit ' + (index + 1)} hint="e.g. %, $, clicks" value={metric.unit} required maxLength={24}
+            <Input id={metricRowId(index, 'unit')} label={'Unit ' + (index + 1)} hint="e.g. %, $, clicks" value={metric.unit} required maxLength={24}
+              error={fieldErrors[`metric-${index}-unit`]}
               onChange={(event) => updateRow({ unit: event.target.value })} />
-            <Input label={'Reporting value ' + (index + 1)} value={metric.current} inputMode="decimal" pattern={decimalPattern}
+            <Input id={metricRowId(index, 'current')} label={'Reporting value ' + (index + 1)} value={metric.current} inputMode="decimal" pattern={decimalPattern}
+              error={fieldErrors[`metric-${index}-current`]}
               onChange={(event) => updateRow({ current: event.target.value })} />
-            {data.comparison && <Input label={'Comparison value ' + (index + 1)} value={metric.previous} inputMode="decimal" pattern={decimalPattern}
+            {data.comparison && <Input id={metricRowId(index, 'previous')} label={'Comparison value ' + (index + 1)} value={metric.previous} inputMode="decimal" pattern={decimalPattern}
+              error={fieldErrors[`metric-${index}-previous`]}
               onChange={(event) => updateRow({ previous: event.target.value })} />}
-            {data.metrics.length > 1 && <Button onClick={() => update({ ...data, metrics: data.metrics.filter((_, row) => row !== index) })}>
+            {data.metrics.length > 1 && <Button onClick={() => {
+              update({ ...data, metrics: data.metrics.filter((_, row) => row !== index) });
+              setValidationIssues((prev) => prev.filter((item) => !item.fieldKey.startsWith('metric-')));
+            }}>
               Remove metric {index + 1}
             </Button>}
           </fieldset>;

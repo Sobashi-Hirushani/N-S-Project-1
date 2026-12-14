@@ -19,13 +19,13 @@ import {
   buildValidServerReportPayload,
   computeReportComparisons,
   downloadSampleReportCsv,
-  formatComputedDelta,
-  getDefaultReportDates,
-  isValidDecimalInput,
   MAX_REPORT_METRICS,
   QUICK_METRIC_PRESETS,
+  formatComputedDelta,
 } from './report-metrics';
 import type { ClientReportPayload, ReportMetricRow } from './report-metrics';
+import { validateTemplateFillerSubmission } from './report-validation';
+import type { ValidationIssue } from './report-validation';
 import { sitePath } from './site-path';
 import {
   extractTemplateFields,
@@ -39,7 +39,13 @@ import type {
   FillableTemplateInput,
   TemplateFieldDef,
 } from './template-filler';
-import { Toast, Button, Select } from './ui';
+import { Toast, Button, Select, Dialog } from './ui';
+import {
+  persistRecoveryCopy,
+  shouldWarnBeforeUnload,
+  storageFailureWarning,
+} from './form-recovery';
+import { resolveTemplateSaveGate } from './save-gates';
 
 export type FilledDraftSavePayload = {
   kind: string;
@@ -48,6 +54,7 @@ export type FilledDraftSavePayload = {
   status: 'draft' | 'needs-review' | 'approved';
   downloadPdf?: boolean;
   reportPayload?: ClientReportPayload | null;
+  idempotencyKey: string;
 };
 
 type FillTemplateResponse = {
@@ -62,6 +69,13 @@ type ImportResult = {
 
 const EMPTY_METRIC_ROW: ReportMetricRow = { metric: '', unit: '', current: '', previous: '' };
 
+function createSaveIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `save-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export default function TemplateFiller({
   workspaceId,
   accountEmail,
@@ -73,6 +87,7 @@ export default function TemplateFiller({
   backLabel = 'Back to templates',
   onBack,
   onSaveDocument,
+  onRecoveryStatusChange,
 }: {
   workspaceId: string;
   accountEmail: string;
@@ -84,6 +99,7 @@ export default function TemplateFiller({
   backLabel?: string;
   onBack: () => void;
   onSaveDocument: (payload: FilledDraftSavePayload) => Promise<void>;
+  onRecoveryStatusChange?: (status: { hasUnsavedChanges: boolean; hasRecoveryCopy: boolean }) => void;
 }) {
   const isBlank = isBlankTemplate(template);
   const isReport = template.kind === 'report';
@@ -106,6 +122,7 @@ export default function TemplateFiller({
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           return {
+            recoveredFromStorage: true,
             docTitle: typeof parsed.docTitle === 'string' ? parsed.docTitle : fallbackTitle,
             values: parsed.values && typeof parsed.values === 'object' ? (parsed.values as Record<string, string>) : {},
             sources: parsed.sources && typeof parsed.sources === 'object' ? (parsed.sources as Record<string, FieldSource>) : {},
@@ -114,24 +131,24 @@ export default function TemplateFiller({
             reportMetrics: Array.isArray(parsed.reportMetrics) && parsed.reportMetrics.length > 0
               ? (parsed.reportMetrics as ReportMetricRow[])
               : isReport ? [{ ...EMPTY_METRIC_ROW }] : [],
-            reportSource: typeof parsed.reportSource === 'string' ? parsed.reportSource : 'Analytics Dashboard',
-            reportPeriodStart: typeof parsed.reportPeriodStart === 'string' ? parsed.reportPeriodStart : getDefaultReportDates().period.start,
-            reportPeriodEnd: typeof parsed.reportPeriodEnd === 'string' ? parsed.reportPeriodEnd : getDefaultReportDates().period.end,
+            reportSource: typeof parsed.reportSource === 'string' ? parsed.reportSource : '',
+            reportPeriodStart: typeof parsed.reportPeriodStart === 'string' ? parsed.reportPeriodStart : '',
+            reportPeriodEnd: typeof parsed.reportPeriodEnd === 'string' ? parsed.reportPeriodEnd : '',
           };
         }
       }
     } catch { /* ignore storage errors */ }
-    const dates = getDefaultReportDates();
     return {
+      recoveredFromStorage: false,
       docTitle: fallbackTitle,
       values: {} as Record<string, string>,
       sources: {} as Record<string, FieldSource>,
       requirements: '',
       selectedClientId: '',
       reportMetrics: isReport ? [{ ...EMPTY_METRIC_ROW }] : [],
-      reportSource: 'Analytics Dashboard',
-      reportPeriodStart: dates.period.start,
-      reportPeriodEnd: dates.period.end,
+      reportSource: '',
+      reportPeriodStart: '',
+      reportPeriodEnd: '',
     };
   }, [storageKey, legacyKey, template.title, isBlank, isReport]);
 
@@ -139,6 +156,9 @@ export default function TemplateFiller({
   const [values, setValues] = useState<Record<string, string>>(initialDefaults.values);
   const [sources, setSources] = useState<Record<string, FieldSource>>(initialDefaults.sources);
   const [requirements, setRequirements] = useState(initialDefaults.requirements);
+  const [recoveredBannerVisible, setRecoveredBannerVisible] = useState(
+    Boolean(isBlank && initialDefaults.recoveredFromStorage),
+  );
   const [useMemory, setUseMemory] = useState(false);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const formPanel = useRef<HTMLDivElement>(null);
@@ -161,17 +181,24 @@ export default function TemplateFiller({
   const [savingAction, setSavingAction] = useState<'draft' | 'pdf' | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [validationIssues, setValidationIssues] = useState<ValidationIssue[]>([]);
+  const [storageWarning, setStorageWarning] = useState('');
+  const [savedRecoveryForm, setSavedRecoveryForm] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const storageWarnedRef = useRef(false);
 
   const [uncheckedAiKeys, setUncheckedAiKeys] = useState<string[]>(() =>
     Object.entries(initialDefaults.sources)
       .filter(([, src]) => src === 'ai')
       .map(([k]) => k),
   );
-  const [quickCheck, setQuickCheck] = useState<'draft' | 'pdf' | null>(null);
-  const [unfilledWarning, setUnfilledWarning] = useState<{ mode: 'draft' | 'pdf'; placeholders: string[] } | null>(null);
+  const [quickCheck, setQuickCheck] = useState<'pdf' | null>(null);
+  const [unfilledWarning, setUnfilledWarning] = useState<{ mode: 'pdf'; placeholders: string[] } | null>(null);
   const [focusKeyAfterExpand, setFocusKeyAfterExpand] = useState<string | null>(null);
+  const pendingFocusIdRef = useRef<string | null>(null);
 
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
+  const saveIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const titleInputId = useId();
   const reqInputId = useId();
@@ -181,6 +208,8 @@ export default function TemplateFiller({
   const reportSourceId = useId();
   const reportStartId = useId();
   const reportEndId = useId();
+  const metricIdPrefix = useId();
+  const errorSummaryHeadingId = useId();
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -198,18 +227,49 @@ export default function TemplateFiller({
   const recoverableForm = JSON.stringify({
     docTitle, values, sources, requirements, reportMetrics, reportSource, reportPeriodStart, reportPeriodEnd, selectedClientId,
   });
-  const initialForm = useRef(recoverableForm);
+  const [baselineForm, setBaselineForm] = useState(recoverableForm);
+  const hasUnsavedChanges = recoverableForm !== baselineForm;
+  const hasRecoveryCopy = !hasUnsavedChanges || savedRecoveryForm === recoverableForm;
+  const needsLeaveWarning = shouldWarnBeforeUnload({ hasUnsavedChanges, hasRecoveryCopy });
+
   useEffect(() => {
-    if (recoverableForm === initialForm.current && lastPublished.current === null) return;
-    try {
-      sessionStorage.setItem(storageKey, recoverableForm);
-      sessionStorage.removeItem(legacyKey);
-    } catch { /* Tab storage can be unavailable. */ }
-    try {
-      localStorage.setItem(storageKey, recoverableForm);
+    if (recoverableForm === baselineForm && lastPublished.current === null) return;
+    const result = persistRecoveryCopy({
+      session: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+      local: typeof localStorage !== 'undefined' ? localStorage : null,
+      key: storageKey,
+      legacyKey,
+      value: recoverableForm,
+    });
+    if (result.hasRecoveryCopy) {
       lastPublished.current = recoverableForm;
-    } catch { /* This tab still retains its own copy when possible. */ }
-  }, [storageKey, legacyKey, recoverableForm]);
+    }
+    setSavedRecoveryForm(result.hasRecoveryCopy ? recoverableForm : null);
+    if (result.anyWriteFailed && !storageWarnedRef.current) {
+      storageWarnedRef.current = true;
+      setStorageWarning(storageFailureWarning(result));
+    }
+  }, [storageKey, legacyKey, recoverableForm, baselineForm]);
+
+  useEffect(() => {
+    onRecoveryStatusChange?.({ hasUnsavedChanges, hasRecoveryCopy });
+  }, [hasUnsavedChanges, hasRecoveryCopy, onRecoveryStatusChange]);
+
+  useEffect(() => {
+    return () => {
+      onRecoveryStatusChange?.({ hasUnsavedChanges: false, hasRecoveryCopy: true });
+    };
+  }, [onRecoveryStatusChange]);
+
+  useEffect(() => {
+    if (!needsLeaveWarning) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [needsLeaveWarning]);
 
   useEffect(() => {
     let active = true;
@@ -241,6 +301,27 @@ export default function TemplateFiller({
     }
   }, [focusKeyAfterExpand, moreOpen]);
 
+  useEffect(() => {
+    const targetId = pendingFocusIdRef.current;
+    if (!targetId || !moreOpen) return;
+    const target = document.getElementById(targetId);
+    if (target instanceof HTMLElement) {
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+      pendingFocusIdRef.current = null;
+    }
+  }, [moreOpen]);
+
+  const fieldErrors = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const issue of validationIssues) {
+      if (!Object.hasOwn(map, issue.fieldKey)) {
+        map[issue.fieldKey] = issue.message;
+      }
+    }
+    return map;
+  }, [validationIssues]);
+
   const clientProfiles = useMemo(
     () => profiles.filter((p) => p.type === 'client'),
     [profiles],
@@ -268,8 +349,10 @@ export default function TemplateFiller({
         docTitle: effectiveDocTitle,
         requirements,
         reportMetrics: isReport ? activeMetricRows : undefined,
+        reportPeriodStart: isReport ? reportPeriodStart : undefined,
+        reportPeriodEnd: isReport ? reportPeriodEnd : undefined,
       }),
-    [template, values, fields, effectiveDocTitle, requirements, isReport, activeMetricRows],
+    [template, values, fields, effectiveDocTitle, requirements, isReport, activeMetricRows, reportPeriodStart, reportPeriodEnd],
   );
 
   const finalSaveMarkdown = useMemo(
@@ -279,22 +362,105 @@ export default function TemplateFiller({
         docTitle: effectiveDocTitle,
         requirements,
         reportMetrics: isReport ? activeMetricRows : undefined,
+        reportPeriodStart: isReport ? reportPeriodStart : undefined,
+        reportPeriodEnd: isReport ? reportPeriodEnd : undefined,
       }),
-    [template, values, fields, effectiveDocTitle, requirements, isReport, activeMetricRows],
+    [template, values, fields, effectiveDocTitle, requirements, isReport, activeMetricRows, reportPeriodStart, reportPeriodEnd],
   );
 
   function clearSavedDraftState() {
     try {
       sessionStorage.removeItem(storageKey);
       sessionStorage.removeItem(legacyKey);
-      if (localStorage.getItem(storageKey) === recoverableForm) localStorage.removeItem(storageKey);
+      localStorage.removeItem(storageKey);
     } catch { /* ignore */ }
+  }
+
+  function resetToBlank() {
+    const emptyTitle = isBlank ? '' : template.title;
+    const emptyMetrics = isReport ? [{ ...EMPTY_METRIC_ROW }] : [];
+    const resetSnapshot = JSON.stringify({
+      docTitle: emptyTitle,
+      values: {},
+      sources: {},
+      requirements: '',
+      reportMetrics: emptyMetrics,
+      reportSource: '',
+      reportPeriodStart: '',
+      reportPeriodEnd: '',
+      selectedClientId: '',
+    });
+    setBaselineForm(resetSnapshot);
+    lastPublished.current = null;
+    setSavedRecoveryForm(null);
+    setDocTitle(emptyTitle);
+    setValues({});
+    setSources({});
+    setRequirements('');
+    setSelectedClientId('');
+    setReportMetrics(emptyMetrics);
+    setReportSource('');
+    setReportPeriodStart('');
+    setReportPeriodEnd('');
+    setUncheckedAiKeys([]);
+    setQuickCheck(null);
+    setRecoveredBannerVisible(false);
+    setErrorMessage('');
+    setValidationIssues([]);
+    setStatusMessage('');
+    clearSavedDraftState();
+  }
+
+  function proceedBack() {
+    const hasTypedContent =
+      Boolean(isBlank ? docTitle.trim() : docTitle.trim() && docTitle.trim() !== template.title) ||
+      Boolean(requirements.trim()) ||
+      Object.values(values).some((v) => Boolean(v.trim())) ||
+      (isReport && activeMetricRows.length > 0);
+    if (isBlank && !hasTypedContent) {
+      clearSavedDraftState();
+    }
+    onBack();
+  }
+
+  function handleBackClick() {
+    if (needsLeaveWarning) {
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    proceedBack();
   }
 
 
 
+  function clearValidationKeys(...keys: string[]) {
+    setValidationIssues((prev) => {
+      if (prev.length === 0) return prev;
+      const keySet = new Set(keys);
+      const next = prev.filter((item) => !keySet.has(item.fieldKey));
+      return next.length === prev.length ? prev : next;
+    });
+  }
+
+  function focusValidationTarget(issue: ValidationIssue) {
+    if (issue.section === 'more' && !moreOpen) {
+      pendingFocusIdRef.current = issue.targetId;
+      setMoreOpen(true);
+      return;
+    }
+    const target = document.getElementById(issue.targetId);
+    if (target instanceof HTMLElement) {
+      pendingFocusIdRef.current = null;
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    } else if (issue.section === 'more') {
+      pendingFocusIdRef.current = issue.targetId;
+    }
+  }
+
   function handleFieldChange(key: string, nextValue: string) {
     setValues((prev) => ({ ...prev, [key]: nextValue }));
+    clearValidationKeys('content');
     setSources((prev) => {
       const next = { ...prev };
       if (nextValue.trim()) next[key] = 'user';
@@ -320,8 +486,10 @@ export default function TemplateFiller({
     }
     if (isBlank && !docTitle.trim()) {
       setDocTitle(`${chosen.label} ${kindLabel}`.slice(0, 160));
+      clearValidationKeys('docTitle', 'content');
     } else if (!isBlank && !docTitle.includes(chosen.label)) {
       setDocTitle(`${template.title} — ${chosen.label}`.slice(0, 160));
+      clearValidationKeys('docTitle', 'content');
     }
   }
 
@@ -329,6 +497,21 @@ export default function TemplateFiller({
     setReportMetrics((prev) =>
       prev.map((row, idx) => (idx === index ? { ...row, ...patch } : row)),
     );
+    setValidationIssues((prev) => {
+      if (prev.length === 0) return prev;
+      return prev.filter((item) => {
+        if ('metric' in patch) {
+          if (item.fieldKey === `metric-${index}-metric`) return false;
+          if (item.fieldKey.endsWith('-metric') && item.message.startsWith('Duplicate metric')) return false;
+        }
+        if ('unit' in patch && item.fieldKey === `metric-${index}-unit`) return false;
+        if (('current' in patch || 'previous' in patch) &&
+          (item.fieldKey === `metric-${index}-current` || item.fieldKey === `metric-${index}-previous`)) {
+          return false;
+        }
+        return true;
+      });
+    });
   }
 
   function addMetricRow(preset?: { metric: string; unit: string }) {
@@ -347,8 +530,16 @@ export default function TemplateFiller({
 
   function removeMetricRow(index: number) {
     setReportMetrics((prev) => {
-      if (prev.length <= 1) return [{ ...EMPTY_METRIC_ROW }];
-      return prev.filter((_, idx) => idx !== index);
+      const next = prev.length <= 1 ? [{ ...EMPTY_METRIC_ROW }] : prev.filter((_, idx) => idx !== index);
+      const anyLeft = next.some((r) => r.metric.trim() || r.unit.trim() || r.current.trim() || r.previous.trim());
+      setValidationIssues((issues) =>
+        issues.filter((item) => {
+          if (item.section === 'metrics') return false;
+          if (!anyLeft && item.section === 'more') return false;
+          return true;
+        }),
+      );
+      return next;
     });
   }
 
@@ -422,6 +613,7 @@ export default function TemplateFiller({
 
       setReportMetrics(merged.length ? merged : [{ ...EMPTY_METRIC_ROW }]);
       setReportSource(file.name.slice(0, 120));
+      setValidationIssues([]);
       setStatusMessage(
         `Imported ${imported.length} ${imported.length === 1 ? 'metric' : 'metrics'} for ${importTarget} period with code-calculated deltas.`,
       );
@@ -516,14 +708,26 @@ export default function TemplateFiller({
       if (problem instanceof ApiError) {
         if (problem.status === 401) {
           setErrorMessage('Please sign in again. Your entries were kept.');
-        } else if (problem.status === 429) {
+        } else if (problem.code === 'no_server_key' || problem.code === 'missing_model') {
+          setErrorMessage("AI isn't set up on this server yet. Your entries were kept.");
+        } else if (problem.code === 'invalid_key' || problem.code === 'auth_expired') {
+          setErrorMessage(
+            'AI key is missing, invalid, or unauthorized on the server. Check GEMINI_API_KEY in server configuration. Your entries were kept.',
+          );
+        } else if (problem.code === 'invalid_model') {
+          setErrorMessage(
+            'Configured AI model was not found on the provider. Check GEMINI_MODEL on the server. Your entries were kept.',
+          );
+        } else if (problem.code === 'quota_busy' || problem.status === 429) {
           setErrorMessage('AI is busy, try again in a minute. Your entries were kept.');
-        } else if (problem.status === 403) {
+        } else if (problem.code === 'user_disabled' || problem.status === 403) {
           setErrorMessage(problem.message || 'AI is turned off in Settings. Your entries were kept.');
         } else if (problem.status >= 500) {
-          setErrorMessage(problem.message || "AI isn't set up on this server. Your entries were kept.");
+          const msg = problem.message || "AI isn't set up on this server.";
+          setErrorMessage(msg.includes('Your entries were kept.') ? msg : `${msg} Your entries were kept.`);
         } else {
-          setErrorMessage(problem.message || 'AI could not fill the blanks right now. Your entries were kept.');
+          const msg = problem.message || 'AI could not fill the blanks right now.';
+          setErrorMessage(msg.includes('Your entries were kept.') ? msg : `${msg} Your entries were kept.`);
         }
       } else {
         setErrorMessage('AI could not fill the blanks right now. Your entries were kept.');
@@ -537,29 +741,40 @@ export default function TemplateFiller({
     if (savingAction || disabled) return;
     if (mode === 'pdf' && !canApprove) return;
 
-    if (isReport) {
-      const invalidDecimal = reportMetrics.find(
-        (r) => !isValidDecimalInput(r.current) || !isValidDecimalInput(r.previous),
-      );
-      if (invalidDecimal) {
-        setErrorMessage('Enter plain decimal numbers (up to 6 decimal places) in report metric rows.');
-        return;
-      }
-    }
-
     const cleanTitle = docTitle.trim();
-    if (!cleanTitle) {
-      setErrorMessage('Give your document a title before saving.');
-      formPanel.current?.querySelector<HTMLInputElement>('#' + CSS.escape(titleInputId))?.focus();
-      return;
-    }
-    if (finalSaveMarkdown.length > 16000) {
-      setErrorMessage('This document is too long. Shorten the text before saving.');
-      return;
-    }
     const contentToSave = finalSaveMarkdown.trim();
-    if (!contentToSave) {
-      setErrorMessage('Add document details before saving.');
+    const firstPrimaryKey = primaryFields[0]?.key;
+    const contentTargetId = isBlank
+      ? reqInputId
+      : firstPrimaryKey
+        ? `tpl-field-${firstPrimaryKey}`
+        : titleInputId;
+
+    const validation = validateTemplateFillerSubmission({
+      docTitle,
+      content: contentToSave,
+      isReport,
+      reportMetrics,
+      reportSource,
+      reportPeriodStart,
+      reportPeriodEnd,
+      ids: {
+        titleId: titleInputId,
+        contentTargetId,
+        reportSourceId,
+        reportStartId,
+        reportEndId,
+        metricRowId: (idx, col) => `${metricIdPrefix}-${idx}-${col}`,
+      },
+    });
+
+    if (!validation.valid && validation.firstIssue) {
+      setValidationIssues(validation.issues);
+      setErrorMessage('');
+      if (validation.issues.some((item) => item.section === 'more') && !moreOpen) {
+        setMoreOpen(true);
+      }
+      focusValidationTarget(validation.firstIssue);
       return;
     }
 
@@ -574,23 +789,42 @@ export default function TemplateFiller({
         })
       : null;
     if (isReport && activeMetricRows.length > 0 && !reportPayload) {
-      setErrorMessage('Check the client, reporting dates, source, and metric rows before saving.');
+      setErrorMessage('Check the reporting dates, source, and metric rows before saving.');
       setMoreOpen(true);
       return;
     }
 
+    const nextStatus: FilledDraftSavePayload['status'] = mode === 'draft' ? 'draft' : 'approved';
+    const saveSignature = JSON.stringify({
+      kind: template.kind,
+      title: cleanTitle,
+      content: contentToSave,
+      status: nextStatus,
+      reportPayload: reportPayload ?? null,
+    });
+    if (saveIdempotencyRef.current?.signature !== saveSignature) {
+      saveIdempotencyRef.current = { signature: saveSignature, key: createSaveIdempotencyKey() };
+    }
+
     setSavingAction(mode);
     setErrorMessage('');
+    setValidationIssues([]);
     setQuickCheck(null);
+    setUnfilledWarning(null);
     try {
       await onSaveDocument({
         kind: template.kind,
         title: cleanTitle,
         content: contentToSave,
-        status: mode === 'draft' ? 'draft' : 'approved',
+        status: nextStatus,
         downloadPdf: mode === 'pdf',
         reportPayload,
+        idempotencyKey: saveIdempotencyRef.current.key,
       });
+      saveIdempotencyRef.current = null;
+      setBaselineForm(recoverableForm);
+      lastPublished.current = null;
+      setSavedRecoveryForm(null);
       clearSavedDraftState();
     } catch (problem) {
       setErrorMessage(
@@ -602,15 +836,23 @@ export default function TemplateFiller({
   }
 
   function requestSave(mode: 'draft' | 'pdf') {
-    if (mode === 'pdf') {
-      const placeholders = extractUnfilledPlaceholders(finalSaveMarkdown);
-      if (placeholders.length > 0) {
-        setUnfilledWarning({ mode, placeholders });
-        return;
-      }
+    const placeholders = mode === 'pdf' ? extractUnfilledPlaceholders(finalSaveMarkdown) : [];
+    const gate = resolveTemplateSaveGate({
+      mode,
+      unfilledPlaceholders: placeholders,
+      uncheckedAiKeys,
+    });
+    if (gate === 'unfilled') {
+      setUnfilledWarning({ mode: 'pdf', placeholders });
+      return;
     }
-    if (uncheckedAiKeys.length && mode === 'pdf') setQuickCheck(mode);
-    else void submitSave(mode);
+    if (gate === 'ai-review') {
+      setQuickCheck('pdf');
+      return;
+    }
+    setUnfilledWarning(null);
+    setQuickCheck(null);
+    void submitSave(mode);
   }
 
   function handleReviewPlaceholders(placeholders: string[]) {
@@ -630,6 +872,11 @@ export default function TemplateFiller({
       } else {
         fieldRefs.current[matchedField.key]?.focus();
       }
+    } else if (isReport && targetToken === '[reporting period]') {
+      setMoreOpen(true);
+      window.requestAnimationFrame(() => {
+        formPanel.current?.querySelector<HTMLInputElement>('#' + CSS.escape(reportStartId))?.focus();
+      });
     }
   }
 
@@ -707,7 +954,7 @@ export default function TemplateFiller({
       aria-label={`Fill template: ${isBlank ? `Blank ${kindLabel}` : template.title}`}
     >
       <div className="template-filler-header">
-        <Button tone="quiet" onClick={onBack} disabled={busy}>
+        <Button tone="quiet" onClick={handleBackClick} disabled={busy}>
           <ArrowLeft size={16} aria-hidden="true" />
           <span>{backLabel}</span>
         </Button>
@@ -715,8 +962,51 @@ export default function TemplateFiller({
           <span className="template-filler-kind-label">{kindLabel}</span>
           <h2>{isBlank ? `Blank ${kindLabel}` : template.title}</h2>
         </div>
+        {isBlank && (
+          <Button tone="quiet" onClick={resetToBlank} disabled={busy}>
+            Start fresh blank
+          </Button>
+        )}
       </div>
 
+      {recoveredBannerVisible && (
+        <div role="status" className="status-banner flex flex-wrap items-center justify-between gap-2">
+          <span>Restored your in-progress draft from this browser tab.</span>
+          <Button tone="quiet" onClick={resetToBlank} disabled={busy}>
+            Clear and start blank
+          </Button>
+        </div>
+      )}
+      {storageWarning && (
+        <div role="alert" className="status-banner status-banner--warning flex flex-wrap items-center justify-between gap-2">
+          <span>{storageWarning}</span>
+          <Button tone="quiet" onClick={() => setStorageWarning('')}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+      {validationIssues.length > 0 && (
+        <div role="alert" className="error-summary" aria-labelledby={errorSummaryHeadingId}>
+          <p id={errorSummaryHeadingId} className="error-summary-title">
+            {validationIssues.length === 1
+              ? 'Please fix 1 issue before saving:'
+              : `Please fix ${validationIssues.length} issues before saving:`}
+          </p>
+          <ul className="error-summary-list">
+            {validationIssues.map((issue) => (
+              <li key={`${issue.fieldKey}-${issue.targetId}`}>
+                <button
+                  type="button"
+                  className="error-summary-link"
+                  onClick={() => focusValidationTarget(issue)}
+                >
+                  {issue.label}: {issue.message}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {errorMessage && (
         <p role="alert" className="status-banner status-banner--error">
           {errorMessage}
@@ -737,10 +1027,20 @@ export default function TemplateFiller({
               type="text"
               value={docTitle}
               placeholder={`e.g. ${kindLabel} for client team`}
-              onChange={(e) => setDocTitle(e.target.value)}
+              aria-invalid={fieldErrors.docTitle ? 'true' : undefined}
+              aria-describedby={fieldErrors.docTitle ? `${titleInputId}-error` : undefined}
+              onChange={(e) => {
+                setDocTitle(e.target.value);
+                clearValidationKeys('docTitle', 'content');
+              }}
               maxLength={160}
               disabled={busy}
             />
+            {fieldErrors.docTitle && (
+              <p id={`${titleInputId}-error`} className="field-error">
+                {fieldErrors.docTitle}
+              </p>
+            )}
           </div>
           {isBlank ? (
             <div className="template-filler-inputs">
@@ -752,9 +1052,19 @@ export default function TemplateFiller({
                   value={requirements}
                   disabled={busy}
                   maxLength={2000}
-                  onChange={(e) => setRequirements(e.target.value)}
+                  aria-invalid={fieldErrors.content ? 'true' : undefined}
+                  aria-describedby={fieldErrors.content ? `${reqInputId}-error` : undefined}
+                  onChange={(e) => {
+                    setRequirements(e.target.value);
+                    clearValidationKeys('content');
+                  }}
                   placeholder="Describe what you need in a few sentences (audience, goals, steps)..."
                 />
+                {fieldErrors.content && (
+                  <p id={`${reqInputId}-error`} className="field-error">
+                    {fieldErrors.content}
+                  </p>
+                )}
               </div>
             </div>
           ) : (
@@ -846,46 +1156,94 @@ export default function TemplateFiller({
                 {reportMetrics.map((row, idx) => {
                   const cmp = computedComparisons[idx];
                   const deltaText = cmp && cmp.difference !== null ? formatComputedDelta(cmp) : null;
+                  const metricErr = fieldErrors[`metric-${idx}-metric`];
+                  const unitErr = fieldErrors[`metric-${idx}-unit`];
+                  const currentErr = fieldErrors[`metric-${idx}-current`];
+                  const previousErr = fieldErrors[`metric-${idx}-previous`];
+                  const metricId = `${metricIdPrefix}-${idx}-metric`;
+                  const unitId = `${metricIdPrefix}-${idx}-unit`;
+                  const currentId = `${metricIdPrefix}-${idx}-current`;
+                  const previousId = `${metricIdPrefix}-${idx}-previous`;
                   return (
                     <div key={idx} className="template-filler-metric-row">
-                      <input
-                        type="text"
-                        aria-label={`Metric name ${idx + 1}`}
-                        placeholder="Metric (e.g. Leads)"
-                        maxLength={60}
-                        value={row.metric}
-                        disabled={busy}
-                        onChange={(e) => updateMetricRow(idx, { metric: e.target.value })}
-                      />
-                      <input
-                        type="text"
-                        aria-label={`Unit ${idx + 1}`}
-                        placeholder="Unit ($, %, leads)"
-                        maxLength={24}
-                        value={row.unit}
-                        disabled={busy}
-                        onChange={(e) => updateMetricRow(idx, { unit: e.target.value })}
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={`Current value ${idx + 1}`}
-                        placeholder="Current"
-                        maxLength={20}
-                        value={row.current}
-                        disabled={busy}
-                        onChange={(e) => updateMetricRow(idx, { current: e.target.value })}
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={`Previous value ${idx + 1}`}
-                        placeholder="Previous"
-                        maxLength={20}
-                        value={row.previous}
-                        disabled={busy}
-                        onChange={(e) => updateMetricRow(idx, { previous: e.target.value })}
-                      />
+                      <div className="template-filler-metric-cell">
+                        <input
+                          id={metricId}
+                          type="text"
+                          aria-label={`Metric name ${idx + 1}`}
+                          aria-invalid={metricErr ? 'true' : undefined}
+                          aria-describedby={metricErr ? `${metricId}-error` : undefined}
+                          placeholder="Metric (e.g. Leads)"
+                          maxLength={60}
+                          value={row.metric}
+                          disabled={busy}
+                          onChange={(e) => updateMetricRow(idx, { metric: e.target.value })}
+                        />
+                        {metricErr && (
+                          <p id={`${metricId}-error`} className="field-error">
+                            {metricErr}
+                          </p>
+                        )}
+                      </div>
+                      <div className="template-filler-metric-cell">
+                        <input
+                          id={unitId}
+                          type="text"
+                          aria-label={`Unit ${idx + 1}`}
+                          aria-invalid={unitErr ? 'true' : undefined}
+                          aria-describedby={unitErr ? `${unitId}-error` : undefined}
+                          placeholder="Unit ($, %, leads)"
+                          maxLength={24}
+                          value={row.unit}
+                          disabled={busy}
+                          onChange={(e) => updateMetricRow(idx, { unit: e.target.value })}
+                        />
+                        {unitErr && (
+                          <p id={`${unitId}-error`} className="field-error">
+                            {unitErr}
+                          </p>
+                        )}
+                      </div>
+                      <div className="template-filler-metric-cell">
+                        <input
+                          id={currentId}
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={`Current value ${idx + 1}`}
+                          aria-invalid={currentErr ? 'true' : undefined}
+                          aria-describedby={currentErr ? `${currentId}-error` : undefined}
+                          placeholder="Current"
+                          maxLength={20}
+                          value={row.current}
+                          disabled={busy}
+                          onChange={(e) => updateMetricRow(idx, { current: e.target.value })}
+                        />
+                        {currentErr && (
+                          <p id={`${currentId}-error`} className="field-error">
+                            {currentErr}
+                          </p>
+                        )}
+                      </div>
+                      <div className="template-filler-metric-cell">
+                        <input
+                          id={previousId}
+                          type="text"
+                          inputMode="decimal"
+                          aria-label={`Previous value ${idx + 1}`}
+                          aria-invalid={previousErr ? 'true' : undefined}
+                          aria-describedby={previousErr ? `${previousId}-error` : undefined}
+                          placeholder="Previous"
+                          maxLength={20}
+                          value={row.previous}
+                          disabled={busy}
+                          onChange={(e) => updateMetricRow(idx, { previous: e.target.value })}
+                        />
+                        {previousErr && (
+                          <p id={`${previousId}-error`} className="field-error">
+                            {previousErr}
+                          </p>
+                        )}
+                      </div>
                       <div className="template-filler-metric-meta">
                         <span className="tabular-nums text-xs muted">
                           {deltaText ? `Change: ${deltaText}` : 'Enter numbers'}
@@ -991,10 +1349,21 @@ export default function TemplateFiller({
                         id={reportSourceId}
                         type="text"
                         value={reportSource}
+                        placeholder="e.g. Google Analytics CSV or CRM export"
                         maxLength={120}
                         disabled={busy}
-                        onChange={(e) => setReportSource(e.target.value)}
+                        aria-invalid={fieldErrors.reportSource ? 'true' : undefined}
+                        aria-describedby={fieldErrors.reportSource ? `${reportSourceId}-error` : undefined}
+                        onChange={(e) => {
+                          setReportSource(e.target.value);
+                          clearValidationKeys('reportSource');
+                        }}
                       />
+                      {fieldErrors.reportSource && (
+                        <p id={`${reportSourceId}-error`} className="field-error">
+                          {fieldErrors.reportSource}
+                        </p>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="field">
@@ -1004,8 +1373,18 @@ export default function TemplateFiller({
                           type="date"
                           value={reportPeriodStart}
                           disabled={busy}
-                          onChange={(e) => setReportPeriodStart(e.target.value)}
+                          aria-invalid={fieldErrors.reportPeriodStart ? 'true' : undefined}
+                          aria-describedby={fieldErrors.reportPeriodStart ? `${reportStartId}-error` : undefined}
+                          onChange={(e) => {
+                            setReportPeriodStart(e.target.value);
+                            clearValidationKeys('reportPeriodStart', 'reportPeriodEnd');
+                          }}
                         />
+                        {fieldErrors.reportPeriodStart && (
+                          <p id={`${reportStartId}-error`} className="field-error">
+                            {fieldErrors.reportPeriodStart}
+                          </p>
+                        )}
                       </div>
                       <div className="field">
                         <label htmlFor={reportEndId}>Period end</label>
@@ -1014,8 +1393,18 @@ export default function TemplateFiller({
                           type="date"
                           value={reportPeriodEnd}
                           disabled={busy}
-                          onChange={(e) => setReportPeriodEnd(e.target.value)}
+                          aria-invalid={fieldErrors.reportPeriodEnd ? 'true' : undefined}
+                          aria-describedby={fieldErrors.reportPeriodEnd ? `${reportEndId}-error` : undefined}
+                          onChange={(e) => {
+                            setReportPeriodEnd(e.target.value);
+                            clearValidationKeys('reportPeriodStart', 'reportPeriodEnd');
+                          }}
                         />
+                        {fieldErrors.reportPeriodEnd && (
+                          <p id={`${reportEndId}-error`} className="field-error">
+                            {fieldErrors.reportPeriodEnd}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1059,7 +1448,12 @@ export default function TemplateFiller({
               onClick={() => {
                 const m = unfilledWarning.mode;
                 setUnfilledWarning(null);
-                if (uncheckedAiKeys.length && m === 'pdf') setQuickCheck(m);
+                const gate = resolveTemplateSaveGate({
+                  mode: m,
+                  unfilledPlaceholders: [],
+                  uncheckedAiKeys,
+                });
+                if (gate === 'ai-review') setQuickCheck('pdf');
                 else void submitSave(m);
               }}
             >
@@ -1072,7 +1466,7 @@ export default function TemplateFiller({
           <div className="template-filler-quick-check" role="group" aria-label="Review AI suggestions">
             <p role="status">AI filled {uncheckedCount} {uncheckedCount === 1 ? 'field' : 'fields'}. Quick check?</p>
             <Button onClick={handleReviewAiFields}>Check fields</Button>
-            <Button onClick={() => void submitSave(quickCheck)}>Confirm and {quickCheck === 'pdf' ? 'export' : 'save'}</Button>
+            <Button onClick={() => void submitSave(quickCheck)}>Confirm and export</Button>
           </div>
         )}
         <div className="template-filler-actions">
@@ -1086,6 +1480,30 @@ export default function TemplateFiller({
         </div>
         {!canApprove && <p className="muted text-xs m-0">Only workspace owners can export PDFs. Save a draft for review.</p>}
       </div>
+      {leaveConfirmOpen && (
+        <Dialog
+          title="Leave without saving?"
+          fallbackFocus={formPanel}
+          onClose={() => setLeaveConfirmOpen(false)}
+        >
+          <p>
+            Your changes are not saved to the workspace or browser recovery storage. Leaving now will discard them.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button tone="primary" onClick={() => setLeaveConfirmOpen(false)}>
+              Stay and keep editing
+            </Button>
+            <Button
+              onClick={() => {
+                setLeaveConfirmOpen(false);
+                proceedBack();
+              }}
+            >
+              Discard and leave
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }

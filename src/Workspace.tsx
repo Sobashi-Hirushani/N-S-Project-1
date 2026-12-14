@@ -2,7 +2,7 @@ import starterTemplates from '../config/starter-templates.json' with { type: 'js
 import { documentKindLabels as kinds } from './guides';
 import PublicHeader from './PublicHeader';
 import { sitePath } from './site-path';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Archive, ArchiveRestore, BookmarkPlus, Check, Copy, Files, Home, Trash2 } from 'lucide-react';
 import { brand } from './brand';
@@ -12,8 +12,9 @@ import { DocumentHistory, SaveTemplateDialog, TemplateLibrary, TypeTemplatePicke
 import type { Template } from './DocumentLibraryTools';
 import DocumentReviewView from './DocumentReviewView';
 import type { DocumentBadgeTone, DocumentMoreItem } from './DocumentReviewView';
-import { applyRefinementText, computeChangedSnippets } from './document-refine';
+import { computeChangedSnippets } from './document-refine';
 import { api, ApiError, downloadAuthenticatedFile, setAuthToken } from './api';
+import { shouldWarnBeforeUnload } from './form-recovery';
 import { AccountTools, AiConnectionStatus, DataExportTools, MemoryProfiles, PrivacySettings, TeamTools } from './WorkspaceTools';
 import { Button, Dialog, Input, Select, State, Toast } from './ui';
 import { themes, useTheme } from './theme';
@@ -22,6 +23,7 @@ import PasswordInput from './PasswordInput';
 import TemplateFiller from './TemplateFiller';
 import type { FilledDraftSavePayload } from './TemplateFiller';
 import { createBlankTemplate, extractUnfilledPlaceholders } from './template-filler';
+import { resolveDocumentSaveGate } from './save-gates';
 import { WorkspaceShell } from './WorkspaceShell';
 import { WorkspaceHelp, WorkspaceHome } from './WorkspaceHome';
 import type { DocumentSummary } from './WorkspaceHome';
@@ -179,16 +181,19 @@ function recoveryNotice(copy: LocalDraft, saved: Draft) {
     : 'The saved document changed. Your recovered text is shown below. Choose whether to keep it or return to the saved version.';
 }
 
-function cacheLocalDraft(key: string, draft: LocalDraft | null) {
+function cacheLocalDraft(key: string, draft: LocalDraft | null): boolean {
   try {
     if (draft) {
       sessionStorage.setItem(key, JSON.stringify(draft));
       sessionStorage.setItem(offlineActiveKey, key);
-    } else {
-      sessionStorage.removeItem(key);
-      if (sessionStorage.getItem(offlineActiveKey) === key) clearOfflinePointer();
+      return true;
     }
-  } catch { /* In-memory editing still works if browser storage is unavailable. */ }
+    sessionStorage.removeItem(key);
+    if (sessionStorage.getItem(offlineActiveKey) === key) clearOfflinePointer();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function clearAllLegacyWizardFlags() {
@@ -214,7 +219,7 @@ export default function Workspace() {
   const [page, setPage] = useState(readWorkspacePage);
   const [routeHash, setRouteHash] = useState(() => location.hash);
   const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
-  const pendingFilledDraft = useRef<{ key: string; document: Draft; reportRevision: number } | null>(null);
+  const [blankSessionSeq, setBlankSessionSeq] = useState(0);
   const [failedTemplateId, setFailedTemplateId] = useState<string | null>(null);
   const [kind, setKind] = useState<keyof typeof kinds>(() => readCreateParams().kind ?? 'sop');
   const [summary, setSummary] = useState<{ workspaceId: string; counts: DocumentSummary } | null>(null);
@@ -231,6 +236,15 @@ export default function Workspace() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [localNotice, setLocalNotice] = useState('');
+  const [storageWarning, setStorageWarning] = useState('');
+  const storageWarnedRef = useRef(false);
+  const [offlineCopySaved, setOfflineCopySaved] = useState(false);
+  const [templateUnsavedNoRecovery, setTemplateUnsavedNoRecovery] = useState(false);
+  const [clientReportDirty, setClientReportDirty] = useState(false);
+  const [pendingLeaveHash, setPendingLeaveHash] = useState<string | null>(null);
+  const lastSafeHashRef = useRef(location.hash);
+  const bypassLeaveGuardRef = useRef(false);
+  const unsavedWithoutRecoveryRef = useRef(false);
   const [recoveryConflict, setRecoveryConflict] = useState(false);
   const [remoteDraft, setRemoteDraft] = useState<Draft | null>(null);
   const savingDraft = useRef(false);
@@ -283,6 +297,12 @@ export default function Workspace() {
   useEffect(() => {
     function handleUnauthorized() {
       clearOfflinePointer();
+      setPendingLeaveHash(null);
+      setDirtyDraftId(null);
+      setOfflineCopySaved(false);
+      setTemplateUnsavedNoRecovery(false);
+      setClientReportDirty(false);
+      setMemoryDraft(null);
       setSession(null);
       setWorkspace(null);
       setDraft(null);
@@ -292,6 +312,12 @@ export default function Workspace() {
     function handleStorageSync(event: StorageEvent) {
       if (event.key === 'scribeops_auth_token' && !event.newValue) {
         clearOfflinePointer();
+        setPendingLeaveHash(null);
+        setDirtyDraftId(null);
+        setOfflineCopySaved(false);
+        setTemplateUnsavedNoRecovery(false);
+        setClientReportDirty(false);
+        setMemoryDraft(null);
         setSession(null);
         setWorkspace(null);
         activeDraft.current = null;
@@ -393,6 +419,15 @@ export default function Workspace() {
         return;
       }
 
+      if (!bypassLeaveGuardRef.current && unsavedWithoutRecoveryRef.current && location.hash !== lastSafeHashRef.current) {
+        const requestedHash = location.hash;
+        history.replaceState(null, '', location.pathname + location.search + lastSafeHashRef.current);
+        setPendingLeaveHash(requestedHash);
+        return;
+      }
+      bypassLeaveGuardRef.current = false;
+      lastSafeHashRef.current = location.hash;
+
       routeChanged.current = true;
       setConfirmDelete(false);
       setHistoryOpen(false);
@@ -407,6 +442,8 @@ export default function Workspace() {
         if (!params.templateId) setSelectedTemplate(null);
       } else {
         setSelectedTemplate(null);
+        setTemplateUnsavedNoRecovery(false);
+        setClientReportDirty(false);
       }
       const docMatch = /^#documents\/([a-f0-9-]{36})$/i.exec(location.hash);
       if (docMatch) {
@@ -469,10 +506,16 @@ export default function Workspace() {
       activeDraft.current = null;
       setDraft(null);
       setDirtyDraftId(null);
+      setOfflineCopySaved(false);
+      setTemplateUnsavedNoRecovery(false);
+      setClientReportDirty(false);
+      setMemoryDraft(null);
+      setPendingLeaveHash(null);
       setSummary(null);
       setSelectedTemplate(null);
       setPage('overview');
       setRouteHash('');
+      lastSafeHashRef.current = '';
       if (location.hash) {
         history.replaceState(null, '', location.pathname + location.search);
       }
@@ -566,7 +609,12 @@ export default function Workspace() {
     if (!workspace || !session || !canEdit || next.archived || next.status === 'approved') return;
     const key = draftKey(session.email, workspace.id, next.id);
     const copy = { id: next.id, title: next.title, content: next.content, revision: next.revision, workspaceId: workspace.id, status: next.status };
-    cacheLocalDraft(key, copy);
+    const persisted = cacheLocalDraft(key, copy);
+    setOfflineCopySaved(persisted);
+    if (!persisted && !storageWarnedRef.current) {
+      storageWarnedRef.current = true;
+      setStorageWarning('Browser storage is full or disabled, so offline draft recovery is unavailable. Keep this tab open until you can save.');
+    }
     if (queue) queuedDraft.current = { key, workspaceId: workspace.id, draft: copy };
   }
 
@@ -627,6 +675,8 @@ export default function Workspace() {
       queuedDraft.current = null;
       editedDocument.current = null;
       cacheLocalDraft(queued.key, null);
+      setDirtyDraftId(null);
+      setOfflineCopySaved(false);
       setDraft(current => current?.id === next.id && current.revision === queued.draft.revision ? next : current);
       setLocalNotice('Offline changes saved.');
       syncChannel.current?.postMessage('saved');
@@ -655,10 +705,24 @@ export default function Workspace() {
     setDirtyDraftId(next.id);
     setDraft(next);
     if (!navigator.onLine && !recoveryConflict) keepOfflineCopy(next);
+    else setOfflineCopySaved(false);
   }
 
   function openTemplateForFill(item: Template) {
     const resolvedKind = (Object.hasOwn(kinds, item.kind) ? item.kind : 'sop') as keyof typeof kinds;
+    if (item.id.startsWith('blank-')) {
+      try {
+        if (session?.email && workspace?.id) {
+          const blankKey = `scribeops.filler.v2:${encodeURIComponent(session.email.toLowerCase())}:${workspace.id}:${item.id}`;
+          sessionStorage.removeItem(blankKey);
+          localStorage.removeItem(blankKey);
+        }
+        if (workspace?.id) {
+          sessionStorage.removeItem(`scribeops.filler:${workspace.id}:${item.id}`);
+        }
+      } catch { /* ignore storage errors */ }
+      setBlankSessionSeq((seq) => seq + 1);
+    }
     setJustSavedTemplate(null);
     setKind(resolvedKind);
     setSelectedTemplate(item);
@@ -692,12 +756,19 @@ export default function Workspace() {
     });
   }
 
-  function closeDocument() {
+  function closeDocument(force = false) {
+    if (!force && unsavedWithoutRecoveryRef.current) {
+      setPendingLeaveHash('#documents');
+      return;
+    }
+    bypassLeaveGuardRef.current = true;
     if (!remoteDraft && !recoveryConflict) clearOfflinePointer();
     setRemoteDraft(null);
     activeDraft.current = null;
     setDraft(null);
     setDirtyDraftId(null);
+    setOfflineCopySaved(false);
+    setClientReportDirty(false);
     setEditorMode('preview');
     setCopiedDocText(false);
     setHistoryOpen(false);
@@ -717,9 +788,9 @@ export default function Workspace() {
 
   async function saveDocumentStatus(status: 'draft' | 'needs-review' | 'approved', force = false) {
     if (!draft || !workspace || !navigator.onLine || savingDraft.current || syncing || conflict) return;
-    if (status === 'approved' && !force) {
-      const placeholders = extractUnfilledPlaceholders(draft.content);
-      if (placeholders.length > 0) {
+    if (!force) {
+      const placeholders = status === 'approved' ? extractUnfilledPlaceholders(draft.content) : [];
+      if (resolveDocumentSaveGate({ action: status, unfilledPlaceholders: placeholders }) === 'unfilled') {
         setPlaceholderWarning({ action: 'approve', placeholders });
         return;
       }
@@ -767,21 +838,20 @@ export default function Workspace() {
       setAiError('AI editing is off in Settings. Edit directly using the Edit tab above.');
       return;
     }
+    if (!providerAvailable) {
+      setAiError("AI isn't set up on this server. Edit directly using the Edit tab above.");
+      return;
+    }
     setAiRefining(true);
     setAiError('');
     const previous = draft.content;
     try {
-      let refined = '';
-      if (aiAvailable && providerAvailable) {
-        const result = await api<{ content: string }>(path + '/drafting', 'POST', {
-          useAi: true,
-          refineInstruction: prompt,
-          currentContent: previous,
-        });
-        refined = result.content;
-      } else {
-        refined = applyRefinementText(previous, prompt);
-      }
+      const result = await api<{ content: string }>(path + '/drafting', 'POST', {
+        useAi: true,
+        refineInstruction: prompt,
+        currentContent: previous,
+      });
+      const refined = result.content;
 
       if (refined.length > 16000) {
         setAiError('This document is near the 16,000-character limit. Shorten the text before adding more.');
@@ -863,7 +933,7 @@ export default function Workspace() {
     if (!draft || downloadingPdf) return;
     if (!force) {
       const placeholders = extractUnfilledPlaceholders(draft.content);
-      if (placeholders.length > 0) {
+      if (resolveDocumentSaveGate({ action: 'pdf', unfilledPlaceholders: placeholders }) === 'unfilled') {
         setPlaceholderWarning({ action: 'pdf', placeholders });
         return;
       }
@@ -929,8 +999,15 @@ export default function Workspace() {
               setSummary(null);
               setSelectedTemplate(null);
               setRecentlyArchived(undefined);
+              setPendingLeaveHash(null);
+              setDirtyDraftId(null);
+              setOfflineCopySaved(false);
+              setTemplateUnsavedNoRecovery(false);
+              setClientReportDirty(false);
+              setMemoryDraft(null);
               setPage('overview');
               setRouteHash('');
+              lastSafeHashRef.current = '';
               history.replaceState(null, '', sitePath('/?workspace=1'));
               setMessage('Signed out.');
             })
@@ -976,8 +1053,15 @@ export default function Workspace() {
               setSummary(null);
               setSelectedTemplate(null);
               setRecentlyArchived(undefined);
+              setPendingLeaveHash(null);
+              setDirtyDraftId(null);
+              setOfflineCopySaved(false);
+              setTemplateUnsavedNoRecovery(false);
+              setClientReportDirty(false);
+              setMemoryDraft(null);
               setPage('overview');
               setRouteHash('');
+              lastSafeHashRef.current = '';
               history.replaceState(null, '', sitePath('/?workspace=1'));
               setMessage('Signed out.');
             })
@@ -989,8 +1073,41 @@ export default function Workspace() {
       )}
     </>
   );
+  const baselineMemory = serializeStructuredMemory(parseStructuredMemory(memory));
   const serializedMemory = serializeStructuredMemory(memoryFields);
-  const memoryDirty = Boolean(workspace && serializedMemory !== (workspace.memory ?? '').trim() && serializedMemory !== workspace.memory);
+  const memoryDirty = Boolean(
+    workspace &&
+      memoryDraft &&
+      memoryDraft.base === memory &&
+      serializedMemory !== baselineMemory,
+  );
+  const workspaceUnsavedWithoutRecovery = shouldWarnBeforeUnload({
+    hasUnsavedChanges: Boolean(dirtyDraftId || memoryDirty || clientReportDirty),
+    hasRecoveryCopy: Boolean(dirtyDraftId && offlineCopySaved && !memoryDirty && !clientReportDirty),
+  });
+  const anyUnsavedWithoutRecovery = workspaceUnsavedWithoutRecovery || templateUnsavedNoRecovery;
+  unsavedWithoutRecoveryRef.current = anyUnsavedWithoutRecovery;
+
+  useEffect(() => {
+    if (!workspaceUnsavedWithoutRecovery) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [workspaceUnsavedWithoutRecovery]);
+
+  const handleTemplateRecoveryStatusChange = useCallback(
+    ({ hasUnsavedChanges, hasRecoveryCopy }: { hasUnsavedChanges: boolean; hasRecoveryCopy: boolean }) => {
+      setTemplateUnsavedNoRecovery(shouldWarnBeforeUnload({ hasUnsavedChanges, hasRecoveryCopy }));
+    },
+    [],
+  );
+
+  const handleClientReportDirtyChange = useCallback((dirty: boolean) => {
+    setClientReportDirty(dirty);
+  }, []);
   const docFiltersActive = Boolean(
     workspace &&
       (workspace.documentPage.search ||
@@ -1111,6 +1228,7 @@ export default function Workspace() {
             const next = await api<WorkspaceData>('/workspaces/' + id);
             clearOfflinePointer();
             setSummary(null); setSummaryFailed(false); setSelectedTemplate(null);
+            setDirtyDraftId(null); setOfflineCopySaved(false); setTemplateUnsavedNoRecovery(false); setClientReportDirty(false); setMemoryDraft(null);
             setWorkspace(next); setMemory(next.memory); activeDraft.current = null; setDraft(null);
           });
         }}>
@@ -1122,7 +1240,18 @@ export default function Workspace() {
         onCreate={(nextKind) => {
           setKind(nextKind);
           setSelectedTemplate(null);
-          location.hash = createRoute(nextKind);
+          const targetHash = createRoute(nextKind);
+          if (location.hash === targetHash) {
+            if (unsavedWithoutRecoveryRef.current) {
+              setPendingLeaveHash(targetHash);
+            } else {
+              lastSafeHashRef.current = targetHash;
+              setRouteHash(targetHash);
+              setPage('create');
+            }
+          } else {
+            location.hash = targetHash;
+          }
         }} />
         : <State kind="loading" title="Loading workspace totals…" />)}
       {page === 'memory' && (
@@ -1161,6 +1290,7 @@ export default function Workspace() {
                   });
                   setWorkspace({ ...workspace, ...next });
                   setMemory(next.memory);
+                  setMemoryDraft(null);
                   setMessage('Business Memory saved.');
                 });
               }}
@@ -1249,6 +1379,7 @@ export default function Workspace() {
         const next = await api<Session>('/workspaces');
         const joined = await api<WorkspaceData>('/workspaces/' + id);
         clearOfflinePointer();
+        setDirtyDraftId(null); setOfflineCopySaved(false); setTemplateUnsavedNoRecovery(false); setClientReportDirty(false); setMemoryDraft(null);
         setSession(next); setWorkspace(joined); setMemory(joined.memory); setDraft(null); setSummary(null); setSelectedTemplate(null);
         location.hash = 'workspace';
       }} />}
@@ -1281,7 +1412,7 @@ export default function Workspace() {
             </State> : <State kind="loading" title="Loading template…" />
           ) : (
             <TemplateFiller
-              key={session?.email + ":" + workspace.id + ":" + resolvedTemplate.id}
+              key={`${session?.email}:${workspace.id}:${resolvedTemplate.id}:${resolvedTemplate.id.startsWith('blank-') ? blankSessionSeq : 'tpl'}`}
               workspaceId={workspace.id}
               accountEmail={session?.email ?? ''}
               template={resolvedTemplate}
@@ -1291,38 +1422,25 @@ export default function Workspace() {
               disabled={pending || syncing || !online}
               onBack={() => {
                 const targetKind = (Object.hasOwn(kinds, resolvedTemplate.kind) ? resolvedTemplate.kind : kind) as keyof typeof kinds;
+                bypassLeaveGuardRef.current = true;
+                setTemplateUnsavedNoRecovery(false);
+                unsavedWithoutRecoveryRef.current = false;
                 setSelectedTemplate(null);
                 location.hash = createRoute(targetKind);
               }}
               onSaveDocument={async (payload: FilledDraftSavePayload) => {
-                const key = workspace.id + ':' + resolvedTemplate.id;
-                let pendingSave = pendingFilledDraft.current;
-                if (pendingSave?.key !== key) {
-                  const document = await api<Draft>(path + '/documents', 'POST', {
+                const savedDoc = await api<Draft>(
+                  path + '/documents',
+                  'POST',
+                  {
                     kind: payload.kind,
                     title: payload.title,
                     initialContent: payload.content,
-                  });
-                  pendingSave = { key, document, reportRevision: 0 };
-                  pendingFilledDraft.current = pendingSave;
-                }
-                let savedDoc = pendingSave.document;
-                if (payload.reportPayload && payload.kind === 'report' && savedDoc.status !== 'approved') {
-                  const savedReport = await api<{ revision: number }>(path + '/documents/' + savedDoc.id + '/report', 'PUT', {
-                    revision: pendingSave.reportRevision,
-                    payload: payload.reportPayload,
-                  });
-                  pendingSave.reportRevision = savedReport.revision;
-                }
-                if (savedDoc.title !== payload.title || savedDoc.content !== payload.content || savedDoc.status !== payload.status) {
-                  savedDoc = await api<Draft>(path + '/documents/' + savedDoc.id, 'PUT', {
-                    title: payload.title,
-                    content: payload.content,
-                    revision: savedDoc.revision,
                     status: payload.status,
-                  });
-                  pendingSave.document = savedDoc;
-                }
+                    ...(payload.reportPayload ? { reportPayload: payload.reportPayload } : {}),
+                  },
+                  { headers: { 'Idempotency-Key': payload.idempotencyKey } },
+                );
                 await loadWorkspace(workspace.id, workspace.documentPage);
                 setSummary(null);
                 setSummaryRetry((c) => c + 1);
@@ -1331,11 +1449,14 @@ export default function Workspace() {
                 setRecoveryConflict(false);
                 setLocalNotice('');
                 setDirtyDraftId(null);
+                setOfflineCopySaved(false);
+                setTemplateUnsavedNoRecovery(false);
+                unsavedWithoutRecoveryRef.current = false;
+                bypassLeaveGuardRef.current = true;
                 setSelectedTemplate(null);
                 activeDraft.current = savedDoc;
                 setDraft(savedDoc);
                 setEditorMode('preview');
-                pendingFilledDraft.current = null;
                 location.hash = documentRoute(savedDoc.id);
                 if (payload.downloadPdf && savedDoc.status === 'approved') {
                   try {
@@ -1356,6 +1477,7 @@ export default function Workspace() {
                   );
                 }
               }}
+              onRecoveryStatusChange={handleTemplateRecoveryStatusChange}
             />
           )
         ) : createParams.kind ? (
@@ -1613,6 +1735,14 @@ export default function Workspace() {
                   : 'You are offline. Reconnect to use this document online.'}
               </p>
             )}
+            {storageWarning && (
+              <div role="alert" className="status-banner status-banner--warning flex flex-wrap items-center justify-between gap-2">
+                <span>{storageWarning}</span>
+                <Button tone="quiet" onClick={() => setStorageWarning('')}>
+                  Dismiss
+                </Button>
+              </div>
+            )}
             {online && localNotice && (
               <p className="status-banner" role="status">
                 {localNotice}
@@ -1699,6 +1829,7 @@ export default function Workspace() {
                   currentText={draft.content}
                   disabled={pending || syncing || !online || conflict}
                   onDraft={(nextContent) => editDocument({ ...draft, content: nextContent })}
+                  onDirtyChange={handleClientReportDirtyChange}
                 />
               </div>
             </details>
@@ -1726,7 +1857,7 @@ export default function Workspace() {
               editorDisabled={pending || syncing || conflict}
               backLabel="Back"
               backAriaLabel="Back to All Documents"
-              onBack={closeDocument}
+              onBack={() => closeDocument()}
               onChangeMode={(edit) => setEditorMode(edit ? 'edit' : 'preview')}
               onChangeTitle={(nextTitle) => editDocument({ ...draft, title: nextTitle })}
               onChangeContent={(nextMarkdown) => editDocument({ ...draft, content: nextMarkdown })}
@@ -1829,7 +1960,14 @@ export default function Workspace() {
                   {placeholderWarning.placeholders.join(', ')}
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={() => setPlaceholderWarning(null)}>Review document</Button>
+                  <Button
+                    onClick={() => {
+                      if (docEditable) setEditorMode('edit');
+                      setPlaceholderWarning(null);
+                    }}
+                  >
+                    Review document
+                  </Button>
                   <Button
                     tone="primary"
                     onClick={() => {
@@ -1866,13 +2004,50 @@ export default function Workspace() {
               setMessage('Document moved to Archived.');
             }
             setConfirmDelete(false);
-            closeDocument();
+            closeDocument(true);
             await loadWorkspace(workspace.id, workspace.documentPage);
           })}>{readOnly || draft.archived ? 'Permanently delete document' : 'Move to Archived'}</Button>
         </div>
       </Dialog>}
       </div>}
       </>}
+      {pendingLeaveHash && (
+        <Dialog title="Leave with unsaved changes?" fallbackFocus={main} onClose={() => setPendingLeaveHash(null)}>
+          <p>
+            You have unsaved changes without a browser recovery copy. Leaving now will discard them.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button tone="primary" onClick={() => setPendingLeaveHash(null)}>
+              Stay and keep editing
+            </Button>
+            <Button
+              onClick={() => {
+                const targetHash = pendingLeaveHash;
+                setPendingLeaveHash(null);
+                bypassLeaveGuardRef.current = true;
+                unsavedWithoutRecoveryRef.current = false;
+                setTemplateUnsavedNoRecovery(false);
+                setClientReportDirty(false);
+                setDirtyDraftId(null);
+                setOfflineCopySaved(false);
+                setMemoryDraft(null);
+                editedDocument.current = null;
+                if (targetHash === '#documents' && draft && editorVisible) {
+                  closeDocument(true);
+                } else if (location.hash === targetHash) {
+                  lastSafeHashRef.current = targetHash;
+                  setRouteHash(targetHash);
+                  setPage(readWorkspacePage());
+                } else {
+                  location.hash = targetHash;
+                }
+              }}
+            >
+              Discard and leave
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </div>}
   </>);
   if (workspace) return <WorkspaceShell current={page} workspace={workspace.name} detail={workspace.role}

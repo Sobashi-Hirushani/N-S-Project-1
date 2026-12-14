@@ -1,0 +1,8 @@
+{
+  "name": "ScribeOps",
+  "description": "Ready-made operational templates for marketing agencies. Fill in your data or auto-fill missing blanks with AI and export branded PDFs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

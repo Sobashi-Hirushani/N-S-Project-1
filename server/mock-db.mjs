@@ -84,6 +84,7 @@ export function createMockDb() {
     draft_reservations: new Map(), // id -> { id, workspace_id, kind, created_at, expires_at }
     document_guides: new Map(), // document_id -> { document_id, fields, step, revision }
     client_reports: new Map(), // document_id -> { document_id, payload, revision }
+    document_save_idempotency: new Map(), // `${workspace_id}|${idempotency_key}` -> { workspace_id, idempotency_key, request_hash, document_id, response_json, created_at }
     document_versions: [], // { document_id, revision, title, content, status, archived, saved_at }
     document_templates: new Map(), // id -> { id, workspace_id, title, kind, content }
     account_privacy: new Map(), // account_id -> { account_id, allow_gemini }
@@ -93,6 +94,36 @@ export function createMockDb() {
     mail_outbox: new Map(),
     mail_dispatch_attempts: new Map(),
   };
+
+  function cloneValue(val) {
+    if (val === null || typeof val !== 'object') return val;
+    if (val instanceof Date) return new Date(val.getTime());
+    if (Buffer.isBuffer(val)) return Buffer.from(val);
+    if (val instanceof Uint8Array) return new Uint8Array(val);
+    if (Array.isArray(val)) return val.map(cloneValue);
+    if (val instanceof Map) {
+      const copy = new Map();
+      for (const [k, v] of val.entries()) copy.set(k, cloneValue(v));
+      return copy;
+    }
+    const copy = {};
+    for (const [k, v] of Object.entries(val)) copy[k] = cloneValue(v);
+    return copy;
+  }
+
+  function snapshotTables() {
+    const snap = {};
+    for (const [name, table] of Object.entries(tables)) {
+      snap[name] = cloneValue(table);
+    }
+    return snap;
+  }
+
+  function restoreTables(snap) {
+    for (const [name, table] of Object.entries(snap)) {
+      tables[name] = table;
+    }
+  }
 
   function cascadeDeleteAccount(accountId) {
     tables.accounts.delete(accountId);
@@ -132,12 +163,18 @@ export function createMockDb() {
     }
     for (const [id, u] of tables.draft_usage) if (u.workspace_id === workspaceId) tables.draft_usage.delete(id);
     for (const [id, r] of tables.draft_reservations) if (r.workspace_id === workspaceId) tables.draft_reservations.delete(id);
+    for (const [k, idem] of tables.document_save_idempotency) {
+      if (idem.workspace_id === workspaceId) tables.document_save_idempotency.delete(k);
+    }
   }
 
   function cascadeDeleteDocument(documentId) {
     tables.documents.delete(documentId);
     tables.document_guides.delete(documentId);
     tables.client_reports.delete(documentId);
+    for (const [k, idem] of tables.document_save_idempotency) {
+      if (idem.document_id === documentId) tables.document_save_idempotency.delete(k);
+    }
     for (let i = tables.document_versions.length - 1; i >= 0; i--) {
       if (tables.document_versions[i].document_id === documentId) tables.document_versions.splice(i, 1);
     }
@@ -614,10 +651,30 @@ export function createMockDb() {
       const used = [...tables.documents.values()].filter(d => d.workspace_id === wid && (d.kind === 'report') === Boolean(isReport)).length;
       return [[{ used }], []];
     }
+    if (sql.startsWith('INSERT INTO documents (id, workspace_id, kind, title, content, status)')) {
+      const [id, workspace_id, kind, title, content, status] = params;
+      tables.documents.set(id, {
+        id, workspace_id, kind, title, content, status, revision: 0, updated_at: now, archived_at: null,
+      });
+      return [{ affectedRows: 1 }, []];
+    }
     if (sql.startsWith('INSERT INTO documents (id, workspace_id, kind, title, content)')) {
       const [id, workspace_id, kind, title, content] = params;
       tables.documents.set(id, {
         id, workspace_id, kind, title, content, status: 'draft', revision: 0, updated_at: now, archived_at: null,
+      });
+      return [{ affectedRows: 1 }, []];
+    }
+    if (sql.startsWith('SELECT request_hash AS requestHash, response_json AS responseJson FROM document_save_idempotency WHERE workspace_id=? AND idempotency_key=?')) {
+      const row = tables.document_save_idempotency.get(`${params[0]}|${params[1]}`);
+      return [row ? [{ requestHash: row.request_hash, responseJson: row.response_json }] : [], []];
+    }
+    if (sql.startsWith('INSERT INTO document_save_idempotency')) {
+      const [workspace_id, idempotency_key, request_hash, document_id, response_json] = params;
+      const key = `${workspace_id}|${idempotency_key}`;
+      if (tables.document_save_idempotency.has(key)) throw dupError('Duplicate idempotency key');
+      tables.document_save_idempotency.set(key, {
+        workspace_id, idempotency_key, request_hash, document_id, response_json, created_at: now,
       });
       return [{ affectedRows: 1 }, []];
     }
@@ -848,6 +905,14 @@ export function createMockDb() {
       const r = tables.client_reports.get(docId);
       return [[{ archived: d.archived_at ? 1 : 0, status: d.status, payload: r?.payload ?? null, revision: r?.revision ?? null }], []];
     }
+    if (sql.startsWith('INSERT INTO client_reports (document_id, payload, revision) VALUES')) {
+      const [docId, payload] = params;
+      const d = tables.documents.get(docId);
+      if (!d || d.archived_at != null || d.kind !== 'report') return [{ affectedRows: 0 }, []];
+      if (tables.client_reports.has(docId)) throw dupError('Duplicate report');
+      tables.client_reports.set(docId, { document_id: docId, payload, revision: 1 });
+      return [{ affectedRows: 1 }, []];
+    }
     if (sql.startsWith('INSERT INTO client_reports')) {
       const [payload, wid, docId] = params;
       const d = tables.documents.get(docId);
@@ -996,11 +1061,29 @@ export function createMockDb() {
     async query(sql, params) { return runQuery(sql, params); },
     async execute(sql, params) { return runQuery(sql, params); },
     async getConnection() {
+      let txSnapshot = null;
+      let txDepth = 0;
       return {
-        async beginTransaction() {},
-        async commit() {},
-        async rollback() {},
-        release() {},
+        async beginTransaction() {
+          if (txDepth === 0) txSnapshot = snapshotTables();
+          txDepth += 1;
+        },
+        async commit() {
+          txDepth = 0;
+          txSnapshot = null;
+        },
+        async rollback() {
+          if (txSnapshot) restoreTables(txSnapshot);
+          txDepth = 0;
+          txSnapshot = null;
+        },
+        release() {
+          if (txSnapshot) {
+            restoreTables(txSnapshot);
+            txSnapshot = null;
+            txDepth = 0;
+          }
+        },
         async query(sql, params) { return runQuery(sql, params); },
         async execute(sql, params) { return runQuery(sql, params); },
       };

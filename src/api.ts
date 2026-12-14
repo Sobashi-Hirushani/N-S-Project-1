@@ -1,7 +1,7 @@
 import { sitePath } from './site-path';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
   }
 }
@@ -38,9 +38,14 @@ export function getAuthToken(): string | null {
   }
 }
 
-export async function api<Data>(path: string, method = 'GET', body?: unknown): Promise<Data> {
+export async function api<Data>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  options?: { headers?: Record<string, string> },
+): Promise<Data> {
   const token = getAuthToken();
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(options?.headers ?? {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -57,7 +62,11 @@ export async function api<Data>(path: string, method = 'GET', body?: unknown): P
       }
     }
     const detail = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, detail.error ?? 'The workspace service could not respond.');
+    throw new ApiError(
+      response.status,
+      detail.error ?? 'The workspace service could not respond.',
+      typeof detail.code === 'string' ? detail.code : undefined,
+    );
   }
   if (response.status === 204) return undefined as Data;
   return response.json();
@@ -80,7 +89,11 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
       }
     }
     const detail = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, detail.error ?? 'The file could not be downloaded.');
+    throw new ApiError(
+      response.status,
+      detail.error ?? 'The file could not be downloaded.',
+      typeof detail.code === 'string' ? detail.code : undefined,
+    );
   }
 
   const disposition = response.headers.get('content-disposition') ?? '';

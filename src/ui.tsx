@@ -7,27 +7,42 @@ export function Button({ className = '', tone = 'neutral', ...props }:
   return <button type="button" {...props} className={`button button--${tone} ${className}`} />;
 }
 
-export function Input({ label, hint, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; ref?: Ref<HTMLInputElement> }) {
+export function Input({ label, hint, error, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string; ref?: Ref<HTMLInputElement> }) {
   const fieldId = useId();
   const hintId = useId();
+  const errorId = useId();
   const id = props.id ?? fieldId;
-  const describedBy = [props['aria-describedby'], hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
+  const describedBy = [props['aria-describedby'], error ? errorId : undefined, hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
   return <div className="field">
     <label htmlFor={id}>{label}</label>
-    <input {...props} id={id} ref={ref} aria-describedby={describedBy} />
+    <input
+      {...props}
+      id={id}
+      ref={ref}
+      aria-invalid={error ? 'true' : props['aria-invalid']}
+      aria-describedby={describedBy}
+    />
+    {error && <p id={errorId} className="field-error">{error}</p>}
     {hint && <span id={hintId} className="field-hint">{hint}</span>}
   </div>;
 }
 
-export function Select({ label, hint, children, ...props }:
-  SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string }) {
+export function Select({ label, hint, error, children, ...props }:
+  SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; error?: string }) {
   const fieldId = useId();
   const hintId = useId();
+  const errorId = useId();
   const id = props.id ?? fieldId;
-  const describedBy = [props['aria-describedby'], hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
+  const describedBy = [props['aria-describedby'], error ? errorId : undefined, hint ? hintId : undefined].filter(Boolean).join(' ') || undefined;
   return <div className="field">
     <label htmlFor={id}>{label}</label>
-    <select {...props} id={id} aria-describedby={describedBy}>{children}</select>
+    <select
+      {...props}
+      id={id}
+      aria-invalid={error ? 'true' : props['aria-invalid']}
+      aria-describedby={describedBy}
+    >{children}</select>
+    {error && <p id={errorId} className="field-error">{error}</p>}
     {hint && <span id={hintId} className="field-hint">{hint}</span>}
   </div>;
 }
