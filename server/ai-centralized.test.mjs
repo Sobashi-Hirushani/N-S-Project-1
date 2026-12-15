@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createMockDb } from './mock-db.mjs';
 import assert from 'node:assert/strict';
 import { readAiConfig, formatAiError, fillTemplate, editDocument } from './aiService.js';
 import { generateReportDraft, mountDrafting } from './drafting.mjs';
@@ -305,11 +306,12 @@ test('AI Centralization: Server endpoint guards, daily limit, timeout, empty res
     async commit() {},
     async rollback() {},
     release() {},
-    async execute(sql) {
-      if (sql.includes('SELECT attempts FROM gemini_daily_budget')) {
-        return [[{ attempts: dailyAttempts }]];
+    async execute(sql, params) {
+      if (sql.includes('SELECT (SELECT COUNT(*) FROM draft_usage')) {
+        return [[{ count: 0 }]];
       }
       if (sql.includes('UPDATE gemini_daily_budget SET attempts=attempts+1')) {
+        if (dailyAttempts >= params[0]) return [{ affectedRows: 0 }];
         dailyAttempts += 1;
         return [{ affectedRows: 1 }];
       }
@@ -482,6 +484,47 @@ test('AI Centralization: Server endpoint guards, daily limit, timeout, empty res
   );
   assert.equal(mismatchCode, 409);
   assert.match(mismatchBody.error, /Business Memory changed/);
+
+  // A real preview database must record the reservation before the provider succeeds.
+  const previewRoutes = {};
+  mountDrafting({
+    workspace: {
+      get() {},
+      post(path, ...handlers) { previewRoutes[path] = handlers.at(-1); },
+    },
+    db: createMockDb(),
+    ai: { key: 'test-key', model: 'gemini-3.5-flash-lite' },
+    geminiDailyLimit: 10,
+    requireWriteAccess: (_req, _res, next) => next?.(),
+    getLimits: async () => ({ id: 'starter', operations: 1 }),
+    fetcher: async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      filledFields: [{ key: 'step', value: 'Check equipment.' }],
+      content: '# Handover',
+    }) }] } }] }),
+  });
+  const request = {
+    workspace: { id: 'test-workspace', role: 'owner', memory: '' },
+    account: { id: 'test-account', allowGemini: true },
+    body: {
+      templateTitle: 'Handover',
+      templateKind: 'sop',
+      templateContent: '# Handover',
+      fields: [{ key: 'step', label: 'Procedure', allowAi: true }],
+    },
+  };
+  const runPreviewFill = async () => {
+    const result = { status: 200 };
+    const response = {
+      status(code) { result.status = code; return this; },
+      json(body) { result.body = body; },
+    };
+    await previewRoutes['/drafting/fill-template'](request, response);
+    return result;
+  };
+  const preview = await runPreviewFill();
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.filledFields.step, 'Check equipment.');
+  assert.equal((await runPreviewFill()).status, 429);
 
   // 6. Daily limit reached returns 429
   dailyAttempts = 2; // Equals geminiDailyLimit = 2

@@ -5,7 +5,7 @@ import { compileGuide, loadGuide } from './document-guides.mjs';
 import { resolveDraftContext } from './memory.mjs';
 import { requireVerifiedEmail } from './email-verification.mjs';
 import { boundedOperation, resourceRateLimit } from './resource-limits.mjs';
-import { businessDraftUsage, reserveBusinessDraft, settleBusinessDraft } from './business-draft-usage.mjs';
+import { businessDraftUsage, reserveBusinessDraft, settleBusinessDraft, utcBillingMonth } from './business-draft-usage.mjs';
 import { randomUUID } from 'node:crypto';
 
 export async function generateReportDraft(report, ai, fetcher = fetch, memory = '') {
@@ -118,74 +118,84 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
   });
 
   async function reserveAiSlot({ workspaceId, accountId, kindKey, limits }) {
-    if (limits.id === 'business') {
-      const reservation = await reserveBusinessDraft(db, accountId, limits, kindKey);
-      if (reservation.errorStatus) {
-        return { errorStatus: reservation.errorStatus, errorBody: reservation.errorBody };
-      }
-      return { id: reservation.id, business: reservation.business };
-    }
-
+    const id = randomUUID();
+    const cap = limits.monthlyAi ?? (kindKey === 'report' ? limits.reports : limits.operations);
+    const business = limits.id === 'business' ? { id, accountId, kind: kindKey, month: utcBillingMonth(), limit: cap } : null;
     const connection = await db.getConnection();
     try {
       await connection.beginTransaction();
-      await connection.execute('INSERT INTO gemini_daily_budget (budget_date, attempts) VALUES (UTC_DATE(), 0) ON DUPLICATE KEY UPDATE attempts=attempts');
-      const [budgetRows] = await connection.execute(
-        'SELECT attempts FROM gemini_daily_budget WHERE budget_date=UTC_DATE() FOR UPDATE',
-      );
-      const dailyAttempts = budgetRows[0]?.attempts ?? 0;
-      if (dailyAttempts >= geminiDailyLimit) {
-        await connection.rollback();
-        return {
-          errorStatus: 429,
-          errorBody: { error: 'Daily AI limit reached for this deployment. Try again tomorrow.' },
-        };
+      if (business) {
+        const exhausted = await reserveBusinessDraft(connection, business);
+        if (exhausted) {
+          return {
+            errorStatus: 429,
+            errorBody: {
+              error: 'No Business ' + (kindKey === 'report' ? 'reports' : 'operations drafts') +
+                ' are available. ' + exhausted.used + ' of ' + exhausted.limit + ' used. Resets on ' +
+                exhausted.resetAt.slice(0, 10) + ' at 00:00 UTC.',
+              code: 'business_draft_limit',
+              ...exhausted,
+            },
+          };
+        }
+      } else {
+        await connection.execute('SELECT id FROM workspaces WHERE id=? FOR UPDATE', [workspaceId]);
+        await connection.execute('DELETE FROM draft_reservations WHERE workspace_id=? AND expires_at<=UTC_TIMESTAMP()', [workspaceId]);
+        const filter = "workspace_id=? AND (? OR kind=?) AND (? OR created_at>=DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01'))";
+        const args = [workspaceId, limits.monthlyAi !== undefined, kindKey, limits.trial === true];
+        const [usage] = await connection.execute(
+          'SELECT (SELECT COUNT(*) FROM draft_usage WHERE ' + filter +
+            ') + (SELECT COUNT(*) FROM draft_reservations WHERE ' + filter + ') AS count',
+          [...args, ...args],
+        );
+        if (usage[0].count >= cap) {
+          return { errorStatus: 429, errorBody: { error: 'The workspace has used its AI drafting allowance.' } };
+        }
       }
-
-      await connection.execute('UPDATE gemini_daily_budget SET attempts=attempts+1 WHERE budget_date=UTC_DATE()');
-      const reservationId = randomUUID();
-      const expiresAt = new Date(Date.now() + 60000);
-      await connection.execute(
-        'INSERT INTO draft_reservations (id, workspace_id, kind, expires_at) VALUES (?, ?, ?, ?)',
-        [reservationId, workspaceId, kindKey, expiresAt],
+      await connection.execute('INSERT INTO gemini_daily_budget (budget_date, attempts) VALUES (UTC_DATE(), 0) ON DUPLICATE KEY UPDATE attempts=attempts');
+      const [daily] = await connection.execute(
+        'UPDATE gemini_daily_budget SET attempts=attempts+1 WHERE budget_date=UTC_DATE() AND attempts<?', [geminiDailyLimit],
       );
+      if (!daily.affectedRows) {
+        return { errorStatus: 429, errorBody: { error: 'Daily AI limit reached for this deployment. Try again tomorrow.' } };
+      }
+      if (!business) {
+        await connection.execute(
+          'INSERT INTO draft_reservations VALUES (?, ?, ?, UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 MINUTE))',
+          [id, workspaceId, kindKey],
+        );
+      }
       await connection.commit();
-      return { id: reservationId, business: null };
-    } catch (err) {
-      try { await connection.rollback(); } catch { /* ignore rollback failure */ }
-      throw err;
+      return { id, business };
     } finally {
-      connection.release();
+      try { await connection.rollback(); } finally { connection.release(); }
     }
   }
 
   async function releaseAiSlot({ id, workspaceId, business }) {
-    if (business) {
-      await settleBusinessDraft(db, business, false);
-      return;
-    }
-    await db.execute('DELETE FROM draft_reservations WHERE id=? AND workspace_id=?', [id, workspaceId]);
+    if (business) await db.execute('DELETE FROM business_draft_reservations WHERE id=? AND account_id=?', [id, business.accountId]);
+    else await db.execute('DELETE FROM draft_reservations WHERE id=? AND workspace_id=?', [id, workspaceId]);
   }
 
   async function commitAiSlot({ id, workspaceId, business }) {
-    if (business) {
-      return true;
-    }
     const completion = await db.getConnection();
     try {
       await completion.beginTransaction();
-      const [result] = await completion.execute(
-        'INSERT INTO draft_usage (id, workspace_id, kind, created_at) SELECT id, workspace_id, kind, created_at FROM draft_reservations WHERE id=? AND workspace_id=? AND expires_at>UTC_TIMESTAMP()',
-        [id, workspaceId],
-      );
-      await completion.execute('DELETE FROM draft_reservations WHERE id=? AND workspace_id=?', [id, workspaceId]);
+      let completed;
+      if (business) completed = await settleBusinessDraft(completion, business, true);
+      else {
+        await completion.execute('SELECT id FROM workspaces WHERE id=? FOR UPDATE', [workspaceId]);
+        const [result] = await completion.execute(
+          'INSERT INTO draft_usage (id, workspace_id, kind, created_at) SELECT id, workspace_id, kind, created_at FROM draft_reservations WHERE id=? AND workspace_id=? AND expires_at>UTC_TIMESTAMP()',
+          [id, workspaceId],
+        );
+        await completion.execute('DELETE FROM draft_reservations WHERE id=? AND workspace_id=?', [id, workspaceId]);
+        completed = Boolean(result.affectedRows);
+      }
       await completion.commit();
-      return Boolean(result.affectedRows);
-    } catch {
-      try { await completion.rollback(); } catch { /* ignore rollback failure */ }
-      return false;
+      return completed;
     } finally {
-      completion.release();
+      try { await completion.rollback(); } finally { completion.release(); }
     }
   }
 
@@ -215,7 +225,7 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
     }
 
     const completed = await commitAiSlot({ id: slot.id, workspaceId, business: slot.business });
-    if (!completed) return res.status(503).json({ error: 'Draft request expired. Try again.' });
+    if (!completed) return res.status(503).json({ error: 'Draft request expired. Try again.', code: 'reservation_expired' });
     const allowance = slot.business ? await businessDraftUsage(db, slot.business.accountId, limits) : undefined;
     return res.json({ content, source: 'gemini', appliedContext: res.locals.appliedContext, allowance });
   });
@@ -352,7 +362,7 @@ export function mountDrafting({ workspace, db, ai, requireWriteAccess, getLimits
       }
 
       const completed = await commitAiSlot({ id: slot.id, workspaceId, business: slot.business });
-      if (!completed) return res.status(503).json({ error: 'Draft request expired. Try again.' });
+      if (!completed) return res.status(503).json({ error: 'Draft request expired. Try again.', code: 'reservation_expired' });
       const allowance = slot.business ? await businessDraftUsage(db, slot.business.accountId, limits) : undefined;
       return res.json({
         ...filled,

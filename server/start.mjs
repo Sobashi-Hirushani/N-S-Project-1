@@ -26,6 +26,11 @@ const { DATABASE_URL, SITE_URL, APP_ORIGIN = SITE_URL, NODE_ENV, PORT = '3000' }
 const port = Number(PORT);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Set a valid application PORT.');
 
+const production = NODE_ENV === 'production';
+const migrateOnly = process.argv.includes('--migrate');
+if (production && !APP_ORIGIN) throw new Error('Set SITE_URL or APP_ORIGIN to the production HTTPS origin.');
+if ((production || migrateOnly) && !DATABASE_URL) throw new Error('Set DATABASE_URL to a persistent database.');
+
 const allowDynamicOrigin = !APP_ORIGIN;
 const origin = new URL(APP_ORIGIN || `http://127.0.0.1:${port}`);
 if (APP_ORIGIN && (origin.origin !== APP_ORIGIN || (NODE_ENV === 'production' && origin.protocol !== 'https:'))) {
@@ -39,12 +44,13 @@ if (basePath && !/^(?:\/[a-zA-Z0-9_-]+)+$/.test(basePath)) {
 
 let db;
 if (DATABASE_URL) {
+  let pool;
   try {
     const database = new URL(DATABASE_URL);
     if (DATABASE_SERVER_KEY_FILE && (NODE_ENV === 'production' || !['127.0.0.1', 'localhost'].includes(database.hostname))) {
       throw new Error('A pinned database authentication key is only supported for local testing. Use TLS for a remote database.');
     }
-    const pool = createPool({
+    pool = createPool({
       uri: DATABASE_URL,
       connectionLimit: 5,
       timezone: 'Z',
@@ -57,8 +63,10 @@ if (DATABASE_URL) {
     });
     await pool.query('SELECT 1');
     db = pool;
-  } catch (err) {
-    console.warn('[AI Studio] MySQL database not connected — using in-memory mock database:', err.message);
+  } catch {
+    await pool?.end().catch(() => {});
+    if (production || migrateOnly) throw new Error('Could not connect to the database. Check the database credentials, host and TLS settings.');
+    console.warn('[AI Studio] MySQL database not connected — using in-memory mock database.');
     db = createMockDb();
   }
 } else {
@@ -93,10 +101,34 @@ async function migrate() {
   console.log('Workspace database migrations complete');
 }
 
-if (process.argv.includes('--migrate')) {
+async function checkDatabaseReadiness() {
+  await db.query({
+    sql: `SELECT documents.archived_at, workspaces.memory_saved_at, team_invites.public_id
+      FROM documents
+      JOIN workspaces ON workspaces.id=documents.workspace_id
+      LEFT JOIN team_invites ON team_invites.workspace_id=workspaces.id
+      LEFT JOIN document_save_idempotency ON document_save_idempotency.document_id=documents.id
+      LEFT JOIN client_reports ON client_reports.document_id=documents.id
+      LEFT JOIN business_draft_months ON 1=0
+      LEFT JOIN business_draft_reservations ON 1=0
+      LEFT JOIN mail_outbox ON 1=0
+      LEFT JOIN mail_dispatch_attempts ON 1=0
+      LEFT JOIN mail_queue_lock ON 1=0
+      LIMIT 0`,
+    timeout: 3000,
+  });
+}
+
+if (migrateOnly) {
   try { await migrate(); } finally { await db.end(); }
 } else {
-  if (process.env.DB_MIGRATE_ON_START === '1') await migrate();
+  try {
+    if (process.env.DB_MIGRATE_ON_START === '1') await migrate();
+    if (production) await checkDatabaseReadiness();
+  } catch {
+    await db.end();
+    throw new Error('Database is not ready. Verify connectivity and run npm run db:init before starting the app.');
+  }
   const { SMTP_URL, MAIL_FROM } = process.env;
   if (Boolean(SMTP_URL) !== Boolean(MAIL_FROM)) throw new Error('Set both SMTP_URL and MAIL_FROM to enable email.');
   const mail = SMTP_URL ? nodemailer.createTransport({
@@ -144,7 +176,16 @@ if (process.argv.includes('--migrate')) {
     geminiDailyLimit: readGeminiDailyLimit(process.env.GEMINI_GLOBAL_DAILY_LIMIT), uploadPolicy: readUploadPolicy(process.env) });
   const { paths: publicPaths, shell } = await mountPublicPages(app, origin, basePath);
   app.get('/health', (_req, res) => res.set('Cache-Control', 'no-store').type('text').send('ok'));
-  app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' }));
+  app.get('/healthz', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (db.isMock) return res.json({ status: 'ok', storage: 'memory' });
+    try {
+      await checkDatabaseReadiness();
+      return res.json({ status: 'ok' });
+    } catch {
+      return res.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.get('/robots.txt', (_req, res) => res.type('text').send(
     'User-agent: *\nAllow: /\nSitemap: ' + origin.origin + basePath + '/sitemap.xml\n'));
   app.get('/sitemap.xml', (_req, res) => res.type('application/xml').send(

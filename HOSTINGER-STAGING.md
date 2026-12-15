@@ -22,13 +22,13 @@
 | `SMTP_URL`, `MAIL_FROM`, `SUPPORT_EMAIL` | Approved staging SMTP endpoint, sender, and monitored support inbox. Verify SPF and DKIM. |
 | `MAIL_QUEUE_ENCRYPTION_KEY` | Stable secret consisting of 64 hexadecimal characters. Generate with `openssl rand -hex 32` and store it in the host’s secret settings. Keep it across restarts and rollbacks. |
 | `MAIL_QUEUE_ADMIN_EMAIL` | Email of the verified workspace owner authorized to see deployment mail quota in Settings. |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_GLOBAL_DAILY_LIMIT` | Optional staging AI configuration. Leave the daily guard enabled. Use fake Gemini responses for automated allowance tests. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_GLOBAL_DAILY_LIMIT` | Optional staging AI configuration. Set both the key and an explicit model when enabling AI. Leave the daily guard enabled. Use fake Gemini responses for automated allowance tests. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Configure the staging redirect origin if testing Google sign-in. |
 
 ## Migrate and smoke test
 
-- Run `npm run db:init` once with the staging environment from an authorized shell. If the host only offers an app startup command, set `DB_MIGRATE_ON_START=1` for one deployment on one process, verify the migration finished, then remove the flag. The migrations preserve legacy workspace usage and add Business counters and the mail outbox.
-- Check `GET /healthz`, sign in, and run [manual QA](STAGING-MANUAL-QA.md). Confirm HTTPS session cookies, strict membership checks, the 2 MB upload cap, and the paid-plans placeholder.
+- Run `npm run db:init` once with the staging environment from an authorized shell. If the host only offers an app startup command, set `DB_MIGRATE_ON_START=1` for one deployment on one process, verify the migration finished, then remove the flag. The migrations preserve legacy workspace usage and add Business counters, the mail outbox, and document save records. Production requires the HTTPS origin and a working MariaDB database. It refuses to start when the database or required schema is unavailable.
+- Check that `GET /healthz` returns HTTP 200 with the migrated database connected, sign in, and run [manual QA](STAGING-MANUAL-QA.md). Confirm HTTPS session cookies, strict membership checks, the 2 MB upload cap, and the paid-plans placeholder.
 - Confirm Node stays running long enough for the internal queue worker to dispatch. The worker counts send attempts in rolling 60-second and 24-hour windows. Other sites sharing the same Hostinger mail allowance can reduce available capacity. An SMTP timeout can occur after a provider accepted a message. A retry uses the same token and can result in a duplicate email.
 - Use [the upload benchmark](UPLOAD-BENCHMARK.md) and the real authenticated upload route to test the plan. Capture both parser metrics and end-to-end proxy behavior before enabling a tier.
 
