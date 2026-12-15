@@ -165,7 +165,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   static getDerivedStateFromError(error: unknown) {
     if (typeof window !== 'undefined') {
       const msg = String((error as { message?: string })?.message || '');
-      if (msg.includes('dynamically imported module') || msg.includes('Loading chunk') || msg.includes('preloadError')) {
+      if (
+        msg.includes('dynamically imported module') ||
+        msg.includes('Loading chunk') ||
+        msg.includes('preloadError') ||
+        msg.includes('default in') ||
+        msg.includes('Expected the result of a dynamic import') ||
+        msg.includes('default export') ||
+        msg.includes('Failed to fetch')
+      ) {
         const key = 'scribeops_chunk_err_reload';
         if (!sessionStorage.getItem(key)) {
           sessionStorage.setItem(key, '1');
@@ -177,18 +185,20 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     return { failed: true };
   }
 
-  componentDidMount() {
-    if (typeof window !== 'undefined') {
-      sessionStorage.removeItem('scribeops_chunk_err_reload');
-    }
-  }
-
   render() {
     if (this.state.failed) return (
       <main className="fatal">
         <State kind="error" title="The workspace couldn't load.">
           <p>Reload the page to try again.</p>
-          <Button tone="primary" onClick={() => window.location.reload()}>Reload workspace</Button>
+          <Button
+            tone="primary"
+            onClick={() => {
+              sessionStorage.removeItem('scribeops_chunk_err_reload');
+              window.location.reload();
+            }}
+          >
+            Reload workspace
+          </Button>
         </State>
       </main>
     );

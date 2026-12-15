@@ -365,7 +365,7 @@ export default function DocumentReviewView({
 
         {changedSnippets.length > 0 && !activeEditMode && (
           <div className="sop-diff-banner" role="status">
-            <span>Changed sections from your last AI edit are highlighted below.</span>
+            <span>Updated</span>
             {onClearChangedSnippets && (
               <button
                 type="button"

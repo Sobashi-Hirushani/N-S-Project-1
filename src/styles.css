@@ -4392,3 +4392,90 @@ kbd {
   opacity: .85;
 }
 
+/* AI generating preview animation & shimmer */
+.template-preview-frame-container {
+  position: relative;
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.template-filler-preview-generating .template-preview-frame-container {
+  filter: blur(1.5px);
+  opacity: 0.7;
+  transition: filter 0.3s ease, opacity 0.3s ease;
+  animation: aiPreviewPulse 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes aiPreviewPulse {
+  0% {
+    filter: blur(1px);
+    opacity: 0.75;
+  }
+  100% {
+    filter: blur(2.5px);
+    opacity: 0.6;
+  }
+}
+
+.ai-generating-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.ai-generating-shimmer-card {
+  width: 100%;
+  max-width: 22rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.25rem;
+  display: grid;
+  gap: .75rem;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+  animation: aiCardFloat 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes aiCardFloat {
+  0% { transform: translateY(0px); }
+  100% { transform: translateY(-4px); }
+}
+
+.ai-generating-shimmer-line {
+  height: .75rem;
+  background: linear-gradient(90deg, var(--soft) 25%, var(--line) 50%, var(--soft) 75%);
+  background-size: 200% 100%;
+  border-radius: 999px;
+  animation: aiShimmer 1.4s infinite linear;
+}
+
+@keyframes aiShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.ai-generating-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: .5rem;
+  padding: .15rem .5rem;
+  font-size: .75rem;
+  font-weight: 750;
+  color: var(--accent-ink);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  animation: aiBadgePulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes aiBadgePulse {
+  0% { opacity: 0.7; }
+  100% { opacity: 1; }
+}
+
+

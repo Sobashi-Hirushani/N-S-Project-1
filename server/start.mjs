@@ -1,3 +1,4 @@
+try { process.loadEnvFile(); } catch { /* ignore missing .env file */ }
 import { createMailQueue, readMailQueueKey } from './mail-queue.mjs';
 import { migrateMailOutbox } from './migrations/006-mail-outbox.mjs';
 import { migrateDocumentSaveIdempotency } from './migrations/007-document-save-idempotency.mjs';
@@ -131,12 +132,12 @@ if (process.argv.includes('--migrate')) {
     email === process.env.MAIL_QUEUE_ADMIN_EMAIL.trim().toLowerCase() ? mailQueue.status() : null : undefined;
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
   const googleSignIn = GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET } : undefined;
-  const geminiApiKey = typeof process.env.GEMINI_API_KEY === 'string' ? process.env.GEMINI_API_KEY.trim() : '';
-  const defaultGeminiModel = (typeof process.env.GEMINI_MODEL === 'string' && process.env.GEMINI_MODEL.trim()) || 'gemini-4-hydrogen';
-  if (!geminiApiKey) {
-    console.warn('[AI] GEMINI_API_KEY is not set; AI drafting is disabled until configured in the environment.');
+  const geminiApiKey = (typeof process.env.GEMINI_API_KEY === 'string' && process.env.GEMINI_API_KEY.trim()) || '';
+  const geminiModel = (typeof process.env.GEMINI_MODEL === 'string' && process.env.GEMINI_MODEL.trim()) || '';
+  if (!geminiApiKey || !geminiModel) {
+    console.warn('[AI] GEMINI_API_KEY or GEMINI_MODEL is not set; AI drafting will report not set up until configured in the environment.');
   }
-  const ai = geminiApiKey ? { key: geminiApiKey, model: defaultGeminiModel } : undefined;
+  const ai = geminiApiKey && geminiModel ? { key: geminiApiKey, model: geminiModel } : undefined;
   const app = createApp({ db, origin: origin.origin, basePath, secureCookies: origin.protocol === 'https:', allowDynamicOrigin,
     trialEnabled: process.env.TRIAL_ENABLED !== 'false', ai, googleSignIn, sendReset, sendVerification, sendInvite, sendSupport, mailStatus,
     businessMonthlyAiLimit: readBusinessMonthlyAiLimit(process.env.BUSINESS_MONTHLY_AI_LIMIT),

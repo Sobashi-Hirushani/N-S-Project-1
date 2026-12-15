@@ -13,6 +13,7 @@ import {
 import commercial from '../config/commercial.json';
 import { api, ApiError } from './api';
 import DocumentPreviewRenderer from './DocumentPreviewRenderer';
+import { useDraftGuidance } from './DraftGuidance';
 import { documentKindLabels } from './guides';
 import type { MemoryProfile } from './memory-fields';
 import {
@@ -159,7 +160,6 @@ export default function TemplateFiller({
   const [recoveredBannerVisible, setRecoveredBannerVisible] = useState(
     Boolean(isBlank && initialDefaults.recoveredFromStorage),
   );
-  const [useMemory, setUseMemory] = useState(false);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const formPanel = useRef<HTMLDivElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -198,6 +198,7 @@ export default function TemplateFiller({
   const pendingFocusIdRef = useRef<string | null>(null);
 
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLTextAreaElement | null>>({});
+  const guidance = useDraftGuidance(workspaceId, Boolean(fillingAi || savingAction || importingFile || disabled));
   const saveIdempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const titleInputId = useId();
@@ -650,10 +651,15 @@ export default function TemplateFiller({
       return;
     }
 
+    if (!guidance.ready) {
+      setErrorMessage('Preparing selected Business Memory notes. Try again in a moment. Your entries were kept.');
+      return;
+    }
+
     setFillingAi(true);
     try {
       const payload = {
-        useMemory,
+        ...guidance.input,
         templateTitle: effectiveDocTitle,
         templateKind: template.kind,
         templateContent: template.content ?? '',
@@ -1416,24 +1422,37 @@ export default function TemplateFiller({
           <Button
             tone="neutral"
             className="template-filler-ai-cta"
-            disabled={busy}
+            disabled={busy || !guidance.ready}
             onClick={() => void handleFillWithAi()}
           >
             <Wand2 size={17} aria-hidden="true" />
             <span>{fillingAi ? 'Filling blanks…' : 'Fill the rest with AI'}</span>
           </Button>
 
-          <label><input type="checkbox" checked={useMemory} disabled={busy}
-            onChange={(event) => setUseMemory(event.target.checked)} /> Include Business Memory when using AI</label>
+          {guidance.controls}
         </div>
 
-        <div className="template-filler-preview-panel">
-          <h3 ref={previewHeading} tabIndex={-1}>Document preview</h3>
-          <DocumentPreviewRenderer
-            content={liveMarkdown}
-            variant="paper"
-            kindLabel={kindLabel}
-          />
+        <div className={`template-filler-preview-panel ${fillingAi ? 'template-filler-preview-generating' : ''}`}>
+          <h3 ref={previewHeading} tabIndex={-1}>
+            Document preview {fillingAi && <span className="ai-generating-badge">AI generating…</span>}
+          </h3>
+          <div className="template-preview-frame-container">
+            {fillingAi && (
+              <div className="ai-generating-overlay" aria-hidden="true">
+                <div className="ai-generating-shimmer-card">
+                  <div className="ai-generating-shimmer-line w-3/4" />
+                  <div className="ai-generating-shimmer-line w-full" />
+                  <div className="ai-generating-shimmer-line w-5/6" />
+                  <div className="ai-generating-shimmer-line w-2/3" />
+                </div>
+              </div>
+            )}
+            <DocumentPreviewRenderer
+              content={liveMarkdown}
+              variant="paper"
+              kindLabel={kindLabel}
+            />
+          </div>
         </div>
       </div>
       <div className="template-filler-action-bar">

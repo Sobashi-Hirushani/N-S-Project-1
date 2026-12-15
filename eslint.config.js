@@ -14,7 +14,7 @@ export default [
     rules: { ...hooks.configs.recommended.rules },
   },
   {
-    files: ['*.js', '*.mjs', 'server/**/*.mjs', 'scripts/*.mjs'],
+    files: ['*.js', '*.mjs', 'server/**/*.{js,mjs}', 'scripts/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {
